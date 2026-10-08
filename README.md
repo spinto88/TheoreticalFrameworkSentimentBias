@@ -277,17 +277,57 @@ And conveniently, *"is this outlet more favourable to this candidate?"* **is** `
 
 Dispersion is the one thing this gauge cannot carry: `sum(z²) = 1` by construction, so the fitted spread is identical no matter how polarised the period truly was (verified: true `sd(z)` of 0.298 and 1.791 both give fitted `sd(z) = 0.1826`). The information is not lost, it moves into `a`. To measure polarisation change you need either a gauge-invariant functional of `q`, or to fix the scale externally by holding some subjects' `(a, b)` fixed across fits — standard anchor-item linking, not currently implemented here.
 
+## Modelling neutral mentions
+
+The model above cannot represent mostly-neutral coverage: with `P(c) ∝ exp(q c)` the neutral share is `1 / (e^q + 1 + e^-q) ≤ 1/3`, with equality only at `q = 0`. Worse, an outlet that writes descriptively has a small net sentiment, so its `q` — and hence its `z` — is pulled towards zero even when its positive/negative ratio is lopsided. `z` ends up mixing *how biased* an outlet is with *how opinionated* its style is.
+
+`fit_neutral` / `simulate_neutral` implement the extension in `neutros_extension.md`, alongside the original model rather than replacing it. Adding the second-moment constraint and reparametrising factorises each cell into two independent binomials:
+
+```
+n_eval ~ Bin(n,      expit(lt_ij))     lt_ij = λ̃₀ + u[i] + t[j]          evaluative vs. neutral
+n_pos  ~ Bin(n_eval, expit(2 q_ij))    q_ij  = z[i] · a[j] + b[j]         sign, given evaluative
+```
+
+| Parameter | Shape | Interpretation |
+|---|---|---|
+| `z`, `a`, `b` | as before | Same functional form, but fitted on evaluative mentions only: `q` is now a clean positive-vs-negative log-odds, independent of the neutral rate — and of the classifier's neutrality threshold. |
+| `lambda0` | scalar | Global logit of the evaluative (non-neutral) share. |
+| `u[i]` | one per outlet | Evaluative propensity. **High `u` means more evaluative, i.e. fewer neutrals.** Net of `t`, so not the ranking of raw neutral shares. |
+| `t[j]` | one per subject | Evaluative charge the subject draws. |
+
+```python
+nfit = sb.fit_neutral(tensor, n_dimensions=1, n_restarts=10, seed=0)
+nfit.outlets             # z and u, one row per outlet
+nfit.subjects            # a, b and t, one row per subject
+nfit.neutral_fraction()  # fitted P(neutral), outlets × subjects
+nfit.log_odds()          # q_ij, as for BiasFit
+
+tensor = sb.simulate_neutral(z, a, b, lambda0, u, t, n_mentions=100, seed=0)
+```
+
+The two blocks share no parameters and are maximised separately:
+
+- **Sign block** — same L2 penalty, `[-5, 5]` box, restarts and `canonicalize` as `fit`. So the identifiability story above carries over unchanged: the residual ambiguity is `O(D)` and the reported gauge is the same (`sum(z) = 0`, principal axes, `sum(z²) = 1`). This deliberately differs from the convention sketched in `neutros_extension.md` §5 (whitening `Z` and diagonalising `AᵀA`), which would destroy the identified eigenvalue ratios of `zᵀz`.
+- **Evaluative block** — concave, so one run suffices. Its only degeneracy is additive (`u → u + c`, `λ̃₀ → λ̃₀ − c`, likewise `t`), fixed by `sum(u) = sum(t) = 0`. `u` and `t` carry the L2 penalty but `λ̃₀` does not, which makes the penalised optimum satisfy those constraints on its own — so unlike the sign block, centring does not move the solution off the optimum.
+
+`nfit.log_likelihood` (the sum of `log_likelihood_sign` and `log_likelihood_evaluative`) omits the same multinomial coefficient as `BiasFit.log_likelihood`, so the two models can be compared on the same data. The original model is the special case `lt_ij = log(2 cosh q_ij)`.
+
+On synthetic data with 64% neutral mentions (30 outlets, 5 subjects, ~150 mentions per cell), `fit_neutral` recovered `z` with correlation 0.993 against the truth and `u`, `t` with 0.994 and 0.999; `fit` on the same counts reached 0.848 for `z`, and its log-likelihood was lower by ~7360.
+
 ## Public API
 
 | Name | Purpose |
 |---|---|
 | `fit` | Estimate parameters from mention counts |
+| `fit_neutral` | Estimate the neutral-aware model |
 | `simulate`, `thin` | Draw synthetic counts; subsample counts |
-| `BiasFit` | Fitted parameters and diagnostics |
+| `simulate_neutral` | Draw synthetic counts from the neutral-aware model |
+| `BiasFit`, `NeutralFit` | Fitted parameters and diagnostics |
 | `MentionTensor` | The `(m, k, 3)` count container |
 | `to_tensor`, `from_wide`, `from_long`, `from_records`, `from_array` | Build a tensor from any input shape |
 | `read_csv`, `read_json` | Load counts from disk |
 | `model` | The raw likelihood, gradient, BIC and canonicalization functions |
+| `model_neutral` | Likelihoods and gradients of the neutral-aware model's two blocks |
 
 ---
 
@@ -499,10 +539,11 @@ Tests that exercise `fit` mock the solver rather than optimising, so the suite s
 │   └── input.csv                 # sample input, CSV (same data)
 ├── src/sentiment_bias/
 │   ├── model.py                  # likelihood, gradient, BIC, canonicalization
+│   ├── model_neutral.py          # neutral-aware model: sign and evaluative blocks
 │   ├── data.py                   # MentionTensor, conversions, loaders
-│   ├── results.py                # BiasFit
-│   ├── estimate.py               # fit()
-│   ├── simulate.py               # simulate(), thin()
+│   ├── results.py                # BiasFit, NeutralFit
+│   ├── estimate.py               # fit(), fit_neutral()
+│   ├── simulate.py               # simulate(), simulate_neutral(), thin()
 │   └── api/                      # optional HTTP layer
 │       ├── app.py                # FastAPI routes
 │       ├── schemas.py            # Pydantic request/response models

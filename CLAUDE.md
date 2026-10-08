@@ -79,6 +79,15 @@ The canonicalization convention, applied at **every** `D`: `sum(z) == 0` per dim
 It is unit **norm**, not unit variance (`var(z) == 1/m`; with zero mean the two are mutually exclusive, differing by `sqrt(m)`). It runs *after* the optimisation, so it is purely presentational: the box constraints bound the raw parameter vector, not the reported `a`.
 - `simulate.py` — the generative direction, as first-class as `fit`: `simulate(z, a, b, ...)` samples counts from known parameters, and `thin(tensor, fraction)` subsamples a tensor to a fraction of its mentions via a multivariate hypergeometric. `n_mentions` accepts a fixed `int`, `"poisson"` (with `mean_mentions`), or an explicit `(m, k)` array.
 
+### Neutral-aware model (`model_neutral.py`, `fit_neutral`, `simulate_neutral`, `NeutralFit`)
+
+An extension that lives **alongside** the original model and does not change it (derivation in `neutros_extension.md`). The original caps the neutral share at 1/3; this one splits each cell into two independent binomials: a **sign block** `n_pos ~ Bin(n_eval, expit(2q))` with the same `q = z·a + b`, and an **evaluative block** `n_eval ~ Bin(n, expit(lt))` with `lt = lambda0 + u[i] + t[j]`. High `u` means *fewer* neutrals.
+
+- `model_neutral.py` is pure NumPy and vectorised, and reuses `model.pack`/`unpack`/`log_odds`. The sign block uses the `[z, a, b]` layout and penalty of `model.py`; the evaluative block uses `y = [lambda0, u, t]`.
+- **Gauge:** the sign block reuses `model.canonicalize` unchanged, so everything in the identifiability section applies verbatim. It deliberately does *not* follow the doc's §5 convention (whiten `Z`, diagonalise `AᵀA`). `lambda0` is unpenalised, which makes the penalised optimum already satisfy `sum(u) = sum(t) = 0`; `canonicalize_evaluative` just enforces it numerically.
+- Both log-likelihoods omit the multinomial coefficient exactly as `model.log_likelihood` does, so `NeutralFit.log_likelihood` and `BiasFit.log_likelihood` are comparable. `lt = log(2 cosh q)` reproduces the original model exactly, and that is tested.
+- `fit_neutral` calls `minimize` `n_restarts + 1` times (sign restarts, then one evaluative run). Tests that mock it need a `side_effect` that sizes `x` from `x0`.
+
 ### API (`src/sentiment_bias/api/`)
 
 - `app.py` — two POST routes, each three lines: `adapters` → `fit`/`simulate` → `adapters`. `POST /analyze` takes `AnalysisInput` → `AnalysisOutput`; `POST /generate` takes `GenerateInput` → `AnalysisInput` of synthetic mentions (useful for round-trip testing). `GET /` serves the frontend. Static paths resolve against `STATIC_DIR = Path(__file__).resolve().parent / "static"`, so the server works from any cwd.
@@ -91,7 +100,7 @@ It is unit **norm**, not unit variance (`var(z) == 1/m`; with zero mean the two 
 
 ## Testing conventions
 
-- Test files mirror the source layout: `test_model.py`, `test_data.py`, `test_results.py`, `test_estimate.py`, `test_simulate.py`, and `tests/api/` for the HTTP layer.
+- Test files mirror the source layout: `test_model.py`, `test_model_neutral.py`, `test_data.py`, `test_results.py`, `test_estimate.py`, `test_simulate.py`, and `tests/api/` for the HTTP layer.
 - Tests that exercise `fit` mock `sentiment_bias.estimate.minimize` rather than actually optimising, so the suite stays fast and deterministic. For this to keep working, `estimate.py` must keep importing `minimize` at module level, and `api/app.py` must keep importing `fit`/`simulate` at module level and calling them by bare name.
-- The one end-to-end test that really runs the optimiser is marked `slow`.
+- The end-to-end recovery tests that really run the optimiser (one for `fit`, one for `fit_neutral`) are marked `slow`.
 - pytest runs with `--import-mode=importlib` (set in `pyproject.toml`), so there is no `tests/__init__.py` and no root `conftest.py` — the package resolves through the editable install, from any cwd. If imports only work from the repo root, the install is broken.

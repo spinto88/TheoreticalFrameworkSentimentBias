@@ -337,3 +337,116 @@ class TestRecovery:
         expected = log_odds(z.reshape(-1, 1), a.reshape(-1, 1), b).ravel()
         recovered = result.log_odds().to_numpy().ravel()
         assert abs(spearmanr(expected, recovered).statistic) > 0.9
+
+
+# ---------------------------------------------------------------------------
+# simulate_neutral
+# ---------------------------------------------------------------------------
+
+U_1D = np.array([0.5, -0.5])
+T_1D = np.array([0.3, -0.3])
+
+
+class TestSimulateNeutral:
+    def test_shape_and_names(self):
+        from sentiment_bias import simulate_neutral
+
+        tensor = simulate_neutral(
+            Z_1D, A_1D, B_1D, 0.0, U_1D, T_1D, n_mentions=10, seed=0,
+            outlets=["CNN", "Fox"],
+        )
+        assert tensor.shape == (2, 2, 3)
+        assert tensor.outlets == ["CNN", "Fox"]
+
+    def test_cells_sum_to_n_mentions(self):
+        from sentiment_bias import simulate_neutral
+
+        sizes = np.array([[5, 0], [17, 40]])
+        tensor = simulate_neutral(Z_1D, A_1D, B_1D, 0.0, U_1D, T_1D, n_mentions=sizes, seed=0)
+        np.testing.assert_array_equal(tensor.counts.sum(axis=-1), sizes)
+
+    def test_reproducible_with_seed(self):
+        from sentiment_bias import simulate_neutral
+
+        first = simulate_neutral(Z_2D, A_2D, B_1D, 0.0, U_1D, T_1D, n_mentions=50, seed=3)
+        second = simulate_neutral(Z_2D, A_2D, B_1D, 0.0, U_1D, T_1D, n_mentions=50, seed=3)
+        np.testing.assert_array_equal(first.counts, second.counts)
+
+    def test_neutral_share_follows_evaluative_logit(self):
+        """With lambda0 = -1, about 73% neutral — well above the original model's 1/3 ceiling."""
+        from sentiment_bias import simulate_neutral
+
+        tensor = simulate_neutral(
+            Z_1D, A_1D, B_1D, -1.0, np.zeros(2), np.zeros(2), n_mentions=20_000, seed=0
+        )
+        share = tensor.counts[..., 1] / tensor.counts.sum(axis=-1)
+        np.testing.assert_allclose(share, 1 / (1 + np.exp(-1.0)), atol=0.01)
+
+    def test_sign_ratio_follows_q(self):
+        from sentiment_bias import simulate_neutral
+        from sentiment_bias.model import log_odds
+
+        tensor = simulate_neutral(
+            Z_1D, A_1D, B_1D, 2.0, np.zeros(2), np.zeros(2), n_mentions=50_000, seed=0
+        )
+        c = tensor.counts
+        q_hat = 0.5 * np.log(c[..., 2] / c[..., 0])
+        np.testing.assert_allclose(q_hat, log_odds(Z_1D[:, None], A_1D[:, None], B_1D), atol=0.05)
+
+    def test_poisson_sizes(self):
+        from sentiment_bias import simulate_neutral
+
+        tensor = simulate_neutral(
+            Z_1D, A_1D, B_1D, 0.0, U_1D, T_1D, n_mentions="poisson", mean_mentions=30, seed=0
+        )
+        assert tensor.shape == (2, 2, 3)
+
+    @pytest.mark.parametrize(
+        "u, t",
+        [(np.zeros(3), T_1D), (U_1D, np.zeros(5))],
+    )
+    def test_rejects_wrong_u_t_shapes(self, u, t):
+        from sentiment_bias import simulate_neutral
+
+        with pytest.raises(ValueError):
+            simulate_neutral(Z_1D, A_1D, B_1D, 0.0, u, t, n_mentions=10)
+
+    def test_rejects_mismatched_dimensions(self):
+        from sentiment_bias import simulate_neutral
+
+        with pytest.raises(ValueError):
+            simulate_neutral(Z_2D, A_1D, B_1D, 0.0, U_1D, T_1D, n_mentions=10)
+
+
+@pytest.mark.slow
+class TestNeutralRecovery:
+    def test_recovers_known_parameters(self):
+        """simulate_neutral with mostly-neutral coverage, fit_neutral, compare.
+
+        z is identified up to sign and scale; u, t and lambda0 are identified
+        exactly once centred, so they are compared directly.
+        """
+        from sentiment_bias import fit_neutral, simulate_neutral
+
+        rng = np.random.default_rng(1)
+        m, k = 30, 5
+        z = rng.normal(size=m)
+        a = np.array([1.5, -1.0, 0.8, -0.5, 1.2])
+        b = rng.normal(scale=0.5, size=k)
+        u = rng.normal(scale=0.7, size=m)
+        t = rng.normal(scale=0.5, size=k)
+        u, t = u - u.mean(), t - t.mean()
+        lambda0 = -0.5
+
+        tensor = simulate_neutral(
+            z, a, b, lambda0, u, t, n_mentions="poisson", mean_mentions=150, seed=0
+        )
+        result = fit_neutral(tensor, n_restarts=3, seed=0)
+
+        assert result.converged
+        assert abs(np.corrcoef(result.z["dim_1"], z)[0, 1]) > 0.98
+        # ~750 mentions per outlet: SE(u_i) ~ 0.08, so 0.25 is ~3 SE over 30 outlets.
+        assert np.corrcoef(result.u, u)[0, 1] > 0.98
+        np.testing.assert_allclose(result.u.to_numpy(), u, atol=0.25)
+        np.testing.assert_allclose(result.t.to_numpy(), t, atol=0.10)  # SE(t_j) ~ 0.03
+        assert result.lambda0 == pytest.approx(lambda0, abs=0.05)

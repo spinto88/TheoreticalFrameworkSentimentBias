@@ -381,3 +381,85 @@ class TestLogLikelihood:
         assert model.log_likelihood(
             rotated, tensor.counts, 2, penalized=False
         ) == pytest.approx(fit.log_likelihood)
+
+
+# ---------------------------------------------------------------------------
+# NeutralFit
+# ---------------------------------------------------------------------------
+
+def make_neutral_fit(n_dimensions: int = 1) -> "NeutralFit":
+    from sentiment_bias import model, model_neutral
+    from sentiment_bias.results import NeutralFit
+
+    rng = np.random.default_rng(0)
+    outlets, subjects = ["A", "B", "C"], ["X", "Y"]
+    z = rng.normal(size=(3, n_dimensions))
+    a = rng.normal(size=(2, n_dimensions))
+    b = rng.normal(size=2)
+    u, t = np.array([0.4, -0.1, -0.3]), np.array([0.2, -0.2])
+    counts = rng.integers(0, 20, size=(3, 2, 3))
+    columns = dimension_columns(n_dimensions)
+    o = pd.Index(outlets, name="outlet")
+    s = pd.Index(subjects, name="subject")
+    return NeutralFit(
+        z=pd.DataFrame(z, index=o, columns=columns),
+        a=pd.DataFrame(a, index=s, columns=columns),
+        b=pd.Series(b, index=s, name="b"),
+        lambda0=-0.7,
+        u=pd.Series(u, index=o, name="u"),
+        t=pd.Series(t, index=s, name="t"),
+        loss_sign=1.0,
+        loss_evaluative=2.0,
+        log_likelihood_sign=-1.0,
+        log_likelihood_evaluative=-2.0,
+        log_likelihood=-3.0,
+        bic=10.0,
+        n_dimensions=n_dimensions,
+        n_restarts=1,
+        converged=True,
+        losses=[1.0],
+        data=from_array(counts, outlets=outlets, subjects=subjects),
+        x=model.pack(z, a, b),
+        y=model_neutral.pack_evaluative(-0.7, u, t),
+    )
+
+
+class TestNeutralFit:
+    def test_outlets_joins_z_and_u(self):
+        assert list(make_neutral_fit().outlets.columns) == ["dim_1", "u"]
+
+    def test_subjects_joins_a_b_t(self):
+        assert list(make_neutral_fit(2).subjects.columns) == ["dim_1", "dim_2", "b", "t"]
+
+    def test_n_parameters(self):
+        assert make_neutral_fit(2).n_parameters == (3 + 2) * 2 + 2 + 1 + 3 + 2
+
+    def test_log_odds(self):
+        result = make_neutral_fit()
+        expected = log_odds(result.z.to_numpy(), result.a.to_numpy(), result.b.to_numpy())
+        np.testing.assert_allclose(result.log_odds().to_numpy(), expected)
+
+    def test_neutral_fraction(self):
+        result = make_neutral_fit()
+        frame = result.neutral_fraction()
+        assert frame.loc["A", "X"] == pytest.approx(1 / (1 + np.exp(-0.7 + 0.4 + 0.2)))
+        assert list(frame.index) == ["A", "B", "C"]
+
+    def test_probabilities_sum_to_one_and_match_neutral_fraction(self):
+        result = make_neutral_fit()
+        p = result.probabilities()
+        np.testing.assert_allclose(p.sum(axis=-1), 1.0)
+        np.testing.assert_allclose(p[..., 1], result.neutral_fraction().to_numpy())
+
+    def test_to_dict_is_json_serialisable(self):
+        import json
+
+        payload = make_neutral_fit(2).to_dict()
+        json.dumps(payload)
+        assert payload["outlets"][0]["u"] == pytest.approx(0.4)
+        assert payload["subjects"][1]["t"] == pytest.approx(-0.2)
+
+    def test_summary_and_repr(self):
+        result = make_neutral_fit()
+        assert "NeutralFit" in result.summary()
+        assert repr(result).startswith("<NeutralFit D=1")

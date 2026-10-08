@@ -12,10 +12,10 @@ from typing import Literal, Sequence
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from sentiment_bias import model
+from sentiment_bias import model, model_neutral
 from sentiment_bias.data import MentionTensor, from_array
 
-__all__ = ["simulate", "thin"]
+__all__ = ["simulate", "simulate_neutral", "thin"]
 
 
 def simulate(
@@ -52,18 +52,7 @@ def simulate(
     Returns:
         A :class:`~sentiment_bias.data.MentionTensor` of the sampled counts.
     """
-    z_array = np.atleast_2d(np.asarray(z, dtype=np.float64).T).T
-    a_array = np.atleast_2d(np.asarray(a, dtype=np.float64).T).T
-    b_array = np.asarray(b, dtype=np.float64)
-
-    if z_array.shape[1] != a_array.shape[1]:
-        raise ValueError(
-            f"z has {z_array.shape[1]} dimensions but a has {a_array.shape[1]}"
-        )
-    if b_array.shape != (a_array.shape[0],):
-        raise ValueError(
-            f"b must have shape ({a_array.shape[0]},), got {b_array.shape}"
-        )
+    z_array, a_array, b_array = _coerce_sign_parameters(z, a, b)
 
     m, k = z_array.shape[0], a_array.shape[0]
     rng = np.random.default_rng(seed)
@@ -76,6 +65,90 @@ def simulate(
             counts[i, j] = _sample_counts(float(q[i, j]), int(sizes[i, j]), rng)
 
     return from_array(counts, outlets=outlets, subjects=subjects)
+
+
+def simulate_neutral(
+    z: ArrayLike,
+    a: ArrayLike,
+    b: ArrayLike,
+    lambda0: float,
+    u: ArrayLike,
+    t: ArrayLike,
+    *,
+    n_mentions: int | ArrayLike | Literal["poisson"] = 100,
+    mean_mentions: float | None = None,
+    outlets: Sequence[str] | None = None,
+    subjects: Sequence[str] | None = None,
+    seed: int | np.random.Generator | None = None,
+) -> MentionTensor:
+    """Draw synthetic mention counts from the neutral-aware model.
+
+    For every (outlet, subject) pair, ``N_ij`` mentions are split in two
+    stages (see :mod:`sentiment_bias.model_neutral`)::
+
+        n_eval ~ Bin(N_ij,   expit(lambda0 + u[i] + t[j]))
+        n_pos  ~ Bin(n_eval, expit(2 * q_ij)),   q_ij = dot(z[i], a[j]) + b[j]
+
+    with ``n_neu = N_ij - n_eval`` and ``n_neg = n_eval - n_pos``. Unlike
+    :func:`simulate`, the neutral share is free: it is not capped at 1/3.
+
+    Args:
+        z: Outlet bias, shape ``(m,)`` or ``(m, D)``; 1-D input means ``D=1``.
+        a: Subject discrimination, shape ``(k,)`` or ``(k, D)``.
+        b: Subject baseline sentiment, shape ``(k,)``.
+        lambda0: Global evaluative logit.
+        u: Outlet evaluative propensity, shape ``(m,)``. Higher means fewer
+            neutral mentions.
+        t: Subject evaluative charge, shape ``(k,)``.
+        n_mentions: As in :func:`simulate`.
+        mean_mentions: As in :func:`simulate`.
+        outlets: Outlet names; defaults to ``outlet_00``, ``outlet_01``, …
+        subjects: Subject names; defaults to ``subject_00``, ``subject_01``, …
+        seed: Seed or generator, making the draw reproducible.
+
+    Returns:
+        A :class:`~sentiment_bias.data.MentionTensor` of the sampled counts.
+    """
+    z_array, a_array, b_array = _coerce_sign_parameters(z, a, b)
+    m, k = z_array.shape[0], a_array.shape[0]
+    u_array = np.asarray(u, dtype=np.float64)
+    t_array = np.asarray(t, dtype=np.float64)
+    if u_array.shape != (m,):
+        raise ValueError(f"u must have shape ({m},), got {u_array.shape}")
+    if t_array.shape != (k,):
+        raise ValueError(f"t must have shape ({k},), got {t_array.shape}")
+
+    rng = np.random.default_rng(seed)
+    sizes = _resolve_sizes(n_mentions, mean_mentions, m, k, rng)
+    q = model.log_odds(z_array, a_array, b_array)
+    lt = model_neutral.evaluative_logit(float(lambda0), u_array, t_array)
+
+    n_eval = rng.binomial(sizes, 1.0 / (1.0 + np.exp(-lt)))
+    n_pos = rng.binomial(n_eval, 1.0 / (1.0 + np.exp(-2.0 * q)))
+    counts = np.stack([n_eval - n_pos, sizes - n_eval, n_pos], axis=-1).astype(np.int64)
+
+    return from_array(counts, outlets=outlets, subjects=subjects)
+
+
+def _coerce_sign_parameters(
+    z: ArrayLike,
+    a: ArrayLike,
+    b: ArrayLike,
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """Promote ``z``/``a`` to 2-D and check the three shapes agree."""
+    z_array = np.atleast_2d(np.asarray(z, dtype=np.float64).T).T
+    a_array = np.atleast_2d(np.asarray(a, dtype=np.float64).T).T
+    b_array = np.asarray(b, dtype=np.float64)
+
+    if z_array.shape[1] != a_array.shape[1]:
+        raise ValueError(
+            f"z has {z_array.shape[1]} dimensions but a has {a_array.shape[1]}"
+        )
+    if b_array.shape != (a_array.shape[0],):
+        raise ValueError(
+            f"b must have shape ({a_array.shape[0]},), got {b_array.shape}"
+        )
+    return z_array, a_array, b_array
 
 
 def _resolve_sizes(

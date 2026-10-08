@@ -532,3 +532,146 @@ class TestLossAndBIC:
         data = [record("A", "X", "positive", 8), record("B", "Y", "negative", 4)]
         mock_min.return_value = solution(2, 2, n_dimensions=1)
         assert fit(data).n_parameters == n_params(2, 2, 1)
+
+
+# ---------------------------------------------------------------------------
+# fit_neutral
+# ---------------------------------------------------------------------------
+
+def neutral_side_effect(m: int, k: int, n_dimensions: int = 1, *, success: bool = True):
+    """Stand-in solutions for fit_neutral's calls: sign restarts, then one evaluative."""
+    rng = np.random.default_rng(7)
+
+    def side_effect(*args, **kwargs):
+        mock = MagicMock()
+        mock.x = rng.uniform(-1, 1, len(kwargs["x0"]))
+        mock.fun = 5.0
+        mock.success = success
+        return mock
+
+    return side_effect
+
+
+NEUTRAL_COUNTS = np.array(
+    [
+        [[3, 10, 5], [1, 20, 2]],
+        [[6, 8, 1], [0, 0, 0]],
+        [[2, 30, 2], [4, 1, 9]],
+    ]
+)
+
+
+class TestFitNeutral:
+    @patch("sentiment_bias.estimate.minimize")
+    def test_returns_neutral_fit(self, mock_min):
+        from sentiment_bias import fit_neutral
+        from sentiment_bias.results import NeutralFit
+
+        mock_min.side_effect = neutral_side_effect(3, 2)
+        assert isinstance(fit_neutral(NEUTRAL_COUNTS), NeutralFit)
+
+    @patch("sentiment_bias.estimate.minimize")
+    def test_one_call_per_restart_plus_one(self, mock_min):
+        from sentiment_bias import fit_neutral
+
+        mock_min.side_effect = neutral_side_effect(3, 2)
+        fit_neutral(NEUTRAL_COUNTS, n_restarts=4, seed=0)
+        assert mock_min.call_count == 5
+
+    @pytest.mark.parametrize("n_dimensions", [1, 2])
+    @patch("sentiment_bias.estimate.minimize")
+    def test_x0_lengths(self, mock_min, n_dimensions):
+        from sentiment_bias import fit_neutral
+
+        mock_min.side_effect = neutral_side_effect(3, 2, n_dimensions)
+        fit_neutral(NEUTRAL_COUNTS, n_dimensions=n_dimensions)
+        sign_call, evaluative_call = mock_min.call_args_list
+        assert len(sign_call.kwargs["x0"]) == n_params(3, 2, n_dimensions)
+        assert len(evaluative_call.kwargs["x0"]) == 1 + 3 + 2
+
+    @patch("sentiment_bias.estimate.minimize")
+    def test_evaluative_start_is_pooled_share(self, mock_min):
+        from sentiment_bias import fit_neutral
+
+        mock_min.side_effect = neutral_side_effect(3, 2)
+        fit_neutral(NEUTRAL_COUNTS)
+        y0 = mock_min.call_args_list[-1].kwargs["x0"]
+        evaluative = NEUTRAL_COUNTS[..., [0, 2]].sum()
+        share = (evaluative + 0.5) / (NEUTRAL_COUNTS.sum() + 1.0)
+        assert y0[0] == pytest.approx(np.log(share / (1 - share)))
+        np.testing.assert_array_equal(y0[1:], 0.0)
+
+    @patch("sentiment_bias.estimate.minimize")
+    def test_both_blocks_are_canonicalized(self, mock_min):
+        from sentiment_bias import fit_neutral
+
+        mock_min.side_effect = neutral_side_effect(3, 2, 2)
+        result = fit_neutral(NEUTRAL_COUNTS, n_dimensions=2)
+        np.testing.assert_allclose(result.z.sum().to_numpy(), 0.0, atol=1e-12)
+        assert np.linalg.norm(result.z.to_numpy()) == pytest.approx(1.0)
+        assert result.u.sum() == pytest.approx(0.0, abs=1e-12)
+        assert result.t.sum() == pytest.approx(0.0, abs=1e-12)
+
+    @patch("sentiment_bias.estimate.minimize")
+    def test_vectors_match_reported_parameters(self, mock_min):
+        from sentiment_bias import fit_neutral, model, model_neutral
+
+        mock_min.side_effect = neutral_side_effect(3, 2)
+        result = fit_neutral(NEUTRAL_COUNTS)
+        np.testing.assert_allclose(
+            result.x,
+            model.pack(result.z.to_numpy(), result.a.to_numpy(), result.b.to_numpy()),
+        )
+        np.testing.assert_allclose(
+            result.y,
+            model_neutral.pack_evaluative(result.lambda0, result.u.to_numpy(), result.t.to_numpy()),
+        )
+
+    @patch("sentiment_bias.estimate.minimize")
+    def test_log_likelihood_is_recomputable_from_reported_parameters(self, mock_min):
+        from sentiment_bias import fit_neutral, model_neutral
+
+        mock_min.side_effect = neutral_side_effect(3, 2)
+        result = fit_neutral(NEUTRAL_COUNTS)
+        assert result.log_likelihood == pytest.approx(
+            model_neutral.log_likelihood(result.x, result.y, NEUTRAL_COUNTS)
+        )
+        assert result.log_likelihood == pytest.approx(
+            result.log_likelihood_sign + result.log_likelihood_evaluative
+        )
+
+    @patch("sentiment_bias.estimate.minimize")
+    def test_names_are_sorted(self, mock_min):
+        from sentiment_bias import fit_neutral
+
+        mock_min.side_effect = neutral_side_effect(3, 1)
+        records = [
+            record("Zeta", "X", "positive", 3),
+            record("Alpha", "X", "neutral", 3),
+            record("Mid", "X", "negative", 3),
+        ]
+        result = fit_neutral(records)
+        assert list(result.z.index) == ["Alpha", "Mid", "Zeta"]
+        assert list(result.u.index) == ["Alpha", "Mid", "Zeta"]
+
+    @patch("sentiment_bias.estimate.minimize")
+    def test_not_converged_if_either_block_fails(self, mock_min):
+        from sentiment_bias import fit_neutral
+
+        mock_min.side_effect = neutral_side_effect(3, 2, success=False)
+        assert not fit_neutral(NEUTRAL_COUNTS).converged
+
+    @patch("sentiment_bias.estimate.minimize")
+    def test_losses_are_sign_restarts(self, mock_min):
+        from sentiment_bias import fit_neutral
+
+        mock_min.side_effect = neutral_side_effect(3, 2)
+        assert len(fit_neutral(NEUTRAL_COUNTS, n_restarts=3, seed=0).losses) == 3
+
+    def test_rejects_bad_arguments(self):
+        from sentiment_bias import fit_neutral
+
+        with pytest.raises(ValueError):
+            fit_neutral(NEUTRAL_COUNTS, n_dimensions=0)
+        with pytest.raises(ValueError):
+            fit_neutral(NEUTRAL_COUNTS, n_restarts=0)

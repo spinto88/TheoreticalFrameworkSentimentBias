@@ -6,10 +6,10 @@ import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 
-from sentiment_bias import model
+from sentiment_bias import model, model_neutral
 from sentiment_bias.data import MentionTensor
 
-__all__ = ["BiasFit", "dimension_columns"]
+__all__ = ["BiasFit", "NeutralFit", "dimension_columns"]
 
 
 def dimension_columns(n_dimensions: int) -> list[str]:
@@ -122,4 +122,149 @@ class BiasFit:
         return (
             f"<BiasFit D={self.n_dimensions} outlets={len(self.z)} subjects={len(self.a)} "
             f"loss={self.loss:.2f} bic={self.bic:.1f} restarts={self.n_restarts} {status}>"
+        )
+
+
+@dataclass(frozen=True)
+class NeutralFit:
+    """Estimated parameters and diagnostics from one neutral-aware fit.
+
+    Returned by :func:`sentiment_bias.fit_neutral`. The model has two
+    independent blocks (see :mod:`sentiment_bias.model_neutral`): the sign
+    block ``q_ij = dot(z[i], a[j]) + b[j]``, fitted on evaluative mentions
+    only, and the evaluative block ``lt_ij = lambda0 + u[i] + t[j]``, the
+    logit of the share of non-neutral mentions.
+
+    Attributes:
+        z: Outlet bias scores, indexed by outlet, one column per dimension.
+            Same gauge as :attr:`BiasFit.z`.
+        a: Subject discrimination parameters, same columns as ``z``.
+        b: Subject baseline sentiment.
+        lambda0: Global evaluative logit.
+        u: Outlet evaluative propensity, summing to zero. High ``u`` means
+            *more* evaluative, i.e. *fewer* neutral mentions; it is net of
+            ``t`` and so not the ranking of raw neutral shares.
+        t: Subject evaluative charge, summing to zero.
+        loss_sign: Minimised negative penalised log-likelihood of the sign
+            block, at the optimiser's solution (before canonicalization).
+        loss_evaluative: Same for the evaluative block.
+        log_likelihood_sign: Unpenalised sign-block log-likelihood.
+        log_likelihood_evaluative: Unpenalised evaluative-block log-likelihood.
+        log_likelihood: Their sum. Gauge-invariant, and on the same scale as
+            :attr:`BiasFit.log_likelihood`, so the two models can be
+            compared on the same data.
+        bic: Approximate BIC (lower is better), from
+            ``loss_sign + loss_evaluative``.
+        n_dimensions: Number of latent dimensions D in the sign block.
+        n_restarts: Number of sign-block restarts.
+        converged: Whether both blocks reported success.
+        losses: Final sign-block loss of every restart.
+        data: The mention counts that were fitted.
+        x: Sign-block vector ``[z, a, b]``, after canonicalization.
+        y: Evaluative-block vector ``[lambda0, u, t]``, after canonicalization.
+    """
+
+    z: pd.DataFrame
+    a: pd.DataFrame
+    b: pd.Series
+    lambda0: float
+    u: pd.Series
+    t: pd.Series
+    loss_sign: float
+    loss_evaluative: float
+    log_likelihood_sign: float
+    log_likelihood_evaluative: float
+    log_likelihood: float
+    bic: float
+    n_dimensions: int
+    n_restarts: int
+    converged: bool
+    losses: list[float]
+    data: MentionTensor
+    x: NDArray[np.float64]
+    y: NDArray[np.float64]
+
+    @property
+    def outlets(self) -> pd.DataFrame:
+        """``z`` and ``u`` joined, one row per outlet."""
+        return self.z.join(self.u)
+
+    @property
+    def subjects(self) -> pd.DataFrame:
+        """``a``, ``b`` and ``t`` joined, one row per subject."""
+        return self.a.join(self.b).join(self.t)
+
+    @property
+    def n_parameters(self) -> int:
+        """Raw parameter count, ``(m + k) * D + k + 1 + m + k``.
+
+        Counted the same way as :attr:`BiasFit.n_parameters`, without
+        discounting gauge directions, so the two BICs are comparable.
+        """
+        m, k = len(self.z), len(self.a)
+        return (m + k) * self.n_dimensions + k + 1 + m + k
+
+    def log_odds(self) -> pd.DataFrame:
+        """Fitted sign log-odds ``q_ij``, outlets by subjects."""
+        q = model.log_odds(self.z.to_numpy(), self.a.to_numpy(), self.b.to_numpy())
+        return pd.DataFrame(q, index=self.z.index, columns=self.a.index)
+
+    def evaluative_logit(self) -> pd.DataFrame:
+        """Fitted evaluative logits ``lt_ij``, outlets by subjects."""
+        lt = model_neutral.evaluative_logit(self.lambda0, self.u.to_numpy(), self.t.to_numpy())
+        return pd.DataFrame(lt, index=self.z.index, columns=self.a.index)
+
+    def neutral_fraction(self) -> pd.DataFrame:
+        """Fitted probability of a neutral mention, outlets by subjects."""
+        return 1.0 / (1.0 + np.exp(self.evaluative_logit()))
+
+    def probabilities(self) -> NDArray[np.float64]:
+        """Fitted category probabilities, shape ``(m, k, 3)`` (neg, neu, pos)."""
+        return model_neutral.probabilities(
+            self.log_odds().to_numpy(), self.evaluative_logit().to_numpy()
+        )
+
+    def summary(self) -> str:
+        """Return a human-readable multi-line summary of the fit."""
+        head = (
+            f"NeutralFit: D={self.n_dimensions}, {len(self.z)} outlets, {len(self.a)} subjects\n"
+            f"  loglik={self.log_likelihood:.4f} (sign {self.log_likelihood_sign:.4f}, "
+            f"evaluative {self.log_likelihood_evaluative:.4f})  bic={self.bic:.2f}\n"
+            f"  restarts={self.n_restarts}  {'converged' if self.converged else 'NOT CONVERGED'}  "
+            f"lambda0={self.lambda0:.4f}\n"
+            f"  {self.data.n_mentions} mentions, {self.n_parameters} parameters\n"
+        )
+        return (
+            f"{head}\nOutlets:\n{self.outlets.to_string()}"
+            f"\n\nSubjects:\n{self.subjects.to_string()}"
+        )
+
+    def to_dict(self) -> dict:
+        """Return a plain JSON-serialisable view of the estimated parameters."""
+        return {
+            "outlets": [
+                {"outlet": name, "z": row.tolist(), "u": float(self.u.loc[name])}
+                for name, row in zip(self.z.index, self.z.to_numpy())
+            ],
+            "subjects": [
+                {
+                    "subject": name,
+                    "a": row.tolist(),
+                    "b": float(self.b.loc[name]),
+                    "t": float(self.t.loc[name]),
+                }
+                for name, row in zip(self.a.index, self.a.to_numpy())
+            ],
+            "lambda0": self.lambda0,
+            "log_likelihood": self.log_likelihood,
+            "bic": self.bic,
+            "n_restarts": self.n_restarts,
+        }
+
+    def __repr__(self) -> str:
+        status = "converged" if self.converged else "not-converged"
+        return (
+            f"<NeutralFit D={self.n_dimensions} outlets={len(self.z)} subjects={len(self.a)} "
+            f"loglik={self.log_likelihood:.2f} bic={self.bic:.1f} "
+            f"restarts={self.n_restarts} {status}>"
         )
