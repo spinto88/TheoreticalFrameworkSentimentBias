@@ -35,16 +35,16 @@ def random_y(seed: int = 2) -> np.ndarray:
 class TestPacking:
     def test_evaluative_round_trip(self):
         u, t = np.arange(M, dtype=float), np.arange(K, dtype=float) + 10
-        lambda0, u_back, t_back = mn.unpack_evaluative(mn.pack_evaluative(0.3, u, t), M)
-        assert lambda0 == pytest.approx(0.3)
+        eta0, u_back, t_back = mn.unpack_evaluative(mn.pack_evaluative(0.3, u, t), M)
+        assert eta0 == pytest.approx(0.3)
         np.testing.assert_array_equal(u_back, u)
         np.testing.assert_array_equal(t_back, t)
 
     def test_evaluative_logit_is_additive(self):
         u, t = np.array([0.0, 1.0]), np.array([0.0, 10.0, 20.0])
-        lt = mn.evaluative_logit(0.5, u, t)
-        assert lt.shape == (2, 3)
-        assert lt[1, 2] == pytest.approx(0.5 + 1.0 + 20.0)
+        eta = mn.evaluative_logit(0.5, u, t)
+        assert eta.shape == (2, 3)
+        assert eta[1, 2] == pytest.approx(0.5 + 1.0 + 20.0)
 
 
 # ---------------------------------------------------------------------------
@@ -54,17 +54,17 @@ class TestPacking:
 class TestLikelihood:
     @pytest.mark.parametrize("n_dimensions", [1, 2])
     def test_reduces_to_original_model_at_zero_crystal_field(self, counts, n_dimensions):
-        """lt = log(2 cosh q), i.e. lambda = 0, gives back model.log_likelihood exactly."""
+        """eta = log(2 cosh q), i.e. lambda = 0, gives back model.log_likelihood exactly."""
         x = random_x(n_dimensions)
         z, a, b = model.unpack(x, M, K, n_dimensions)
         q = model.log_odds(z, a, b)
-        lt = np.logaddexp(q, -q)
+        eta = np.logaddexp(q, -q)
         n_eval = counts[..., 0] + counts[..., 2]
         n = counts.sum(axis=-1)
 
         total = (
             mn.sign_log_likelihood(x, counts, n_dimensions, penalized=False)
-            + np.sum(n_eval * lt - n * np.logaddexp(0.0, lt))
+            + np.sum(n_eval * eta - n * np.logaddexp(0.0, eta))
         )
         expected = model.log_likelihood(x, counts, n_dimensions, penalized=False)
         assert total == pytest.approx(expected, rel=1e-12)
@@ -86,7 +86,7 @@ class TestLikelihood:
         )
         assert diff == pytest.approx(0.5 * np.sum(x ** 2))
 
-    def test_evaluative_penalty_leaves_lambda0_free(self, counts):
+    def test_evaluative_penalty_leaves_eta0_free(self, counts):
         y = random_y()
         diff = mn.evaluative_log_likelihood(y, counts, penalized=False) - (
             mn.evaluative_log_likelihood(y, counts)
@@ -168,19 +168,19 @@ class TestSymmetries:
         np.testing.assert_allclose(model.log_odds(z2, a2, b2), model.log_odds(z, a, b))
 
     def test_evaluative_block_invariant_under_shifts(self, counts):
-        lambda0, u, t = mn.unpack_evaluative(random_y(), M)
-        shifted = mn.pack_evaluative(lambda0 - 0.8 + 0.3, u + 0.8, t - 0.3)
+        eta0, u, t = mn.unpack_evaluative(random_y(), M)
+        shifted = mn.pack_evaluative(eta0 - 0.8 + 0.3, u + 0.8, t - 0.3)
         assert mn.evaluative_log_likelihood(shifted, counts, penalized=False) == pytest.approx(
             mn.evaluative_log_likelihood(random_y(), counts, penalized=False), rel=1e-12
         )
 
     def test_canonicalize_evaluative_centres_and_preserves_logits(self):
-        lambda0, u, t = mn.unpack_evaluative(random_y(), M)
-        l2, u2, t2 = mn.canonicalize_evaluative(lambda0, u, t)
+        eta0, u, t = mn.unpack_evaluative(random_y(), M)
+        l2, u2, t2 = mn.canonicalize_evaluative(eta0, u, t)
         assert u2.sum() == pytest.approx(0.0, abs=1e-12)
         assert t2.sum() == pytest.approx(0.0, abs=1e-12)
         np.testing.assert_allclose(
-            mn.evaluative_logit(l2, u2, t2), mn.evaluative_logit(lambda0, u, t)
+            mn.evaluative_logit(l2, u2, t2), mn.evaluative_logit(eta0, u, t)
         )
 
 
@@ -200,8 +200,8 @@ class TestProbabilities:
         assert p[0, 0, 1] > 0.8
 
     def test_neutral_share_does_not_depend_on_q(self):
-        lt = np.full((1, 3), 0.4)
-        p = mn.probabilities(np.array([[-3.0, 0.0, 3.0]]), lt)
+        eta = np.full((1, 3), 0.4)
+        p = mn.probabilities(np.array([[-3.0, 0.0, 3.0]]), eta)
         np.testing.assert_allclose(p[0, :, 1], 1 / (1 + np.exp(0.4)))
 
     def test_matches_original_model_at_zero_crystal_field(self):
@@ -209,3 +209,76 @@ class TestProbabilities:
         p = mn.probabilities(q, np.logaddexp(q, -q))
         weights = np.stack([np.exp(-q), np.ones_like(q), np.exp(q)], axis=-1)
         np.testing.assert_allclose(p, weights / weights.sum(axis=-1, keepdims=True))
+
+
+# ---------------------------------------------------------------------------
+# Outlet tone
+# ---------------------------------------------------------------------------
+
+def random_x_tone(n_dimensions: int, seed: int = 4) -> np.ndarray:
+    return np.random.default_rng(seed).normal(size=(M + K) * n_dimensions + K + M)
+
+
+class TestOutletTone:
+    def test_pack_unpack_round_trip(self):
+        x = random_x_tone(2)
+        z, a, b, c = mn.unpack_sign(x, M, K, 2, outlet_tone=True)
+        assert c.shape == (M,)
+        np.testing.assert_array_equal(mn.pack_sign(z, a, b, c), x)
+
+    def test_unpack_without_tone_gives_zero_c(self):
+        z, a, b, c = mn.unpack_sign(random_x(1), M, K, 1)
+        np.testing.assert_array_equal(c, 0.0)
+
+    def test_tone_shifts_every_subject_of_an_outlet(self):
+        x = random_x_tone(1)
+        z, a, b, c = mn.unpack_sign(x, M, K, 1, outlet_tone=True)
+        np.testing.assert_allclose(
+            mn.sign_log_odds(z, a, b, c) - mn.sign_log_odds(z, a, b), np.repeat(c[:, None], K, axis=1)
+        )
+
+    def test_zero_tone_matches_model_without_tone(self, counts):
+        x = random_x(2)
+        with_zero = np.concatenate([x, np.zeros(M)])
+        assert mn.sign_log_likelihood(with_zero, counts, 2, True) == pytest.approx(
+            mn.sign_log_likelihood(x, counts, 2)
+        )
+
+    @pytest.mark.parametrize("n_dimensions", [1, 2])
+    def test_gradient_matches_finite_differences(self, counts, n_dimensions):
+        x = random_x_tone(n_dimensions)
+        error = check_grad(
+            mn.negative_sign_log_likelihood,
+            mn.grad_negative_sign_log_likelihood,
+            x, counts, n_dimensions, True,
+        )
+        scale = np.linalg.norm(mn.grad_negative_sign_log_likelihood(x, counts, n_dimensions, True))
+        assert error / scale < 1e-5
+
+    def test_likelihood_invariant_under_shift_of_a(self, counts):
+        """a -> a + g, c -> c - z.g leaves every q unchanged."""
+        x = random_x_tone(2)
+        z, a, b, c = mn.unpack_sign(x, M, K, 2, outlet_tone=True)
+        g = np.array([0.7, -1.3])
+        moved = mn.pack_sign(z, a + g, b, c - z @ g)
+        assert mn.sign_log_likelihood(moved, counts, 2, True, penalized=False) == pytest.approx(
+            mn.sign_log_likelihood(x, counts, 2, True, penalized=False), rel=1e-12
+        )
+
+    @pytest.mark.parametrize("n_dimensions", [1, 2])
+    def test_canonicalize_tone_preserves_q_and_fixes_gauge(self, n_dimensions):
+        z, a, b, c = mn.unpack_sign(random_x_tone(n_dimensions), M, K, n_dimensions, outlet_tone=True)
+        q = mn.sign_log_odds(z, a, b, c)
+        z2, a2, b2, c2 = mn.canonicalize_tone(z, a, b, c)
+        np.testing.assert_allclose(mn.sign_log_odds(z2, a2, b2, c2), q)
+        np.testing.assert_allclose(z2.sum(axis=0), 0.0, atol=1e-12)
+        np.testing.assert_allclose(a2.sum(axis=0), 0.0, atol=1e-12)
+        assert c2.sum() == pytest.approx(0.0, abs=1e-12)
+        assert np.sum(z2 ** 2) == pytest.approx(1.0)
+
+    def test_canonical_b_and_c_are_averages_of_q(self):
+        z, a, b, c = mn.unpack_sign(random_x_tone(2), M, K, 2, outlet_tone=True)
+        q = mn.sign_log_odds(z, a, b, c)
+        _, _, b2, c2 = mn.canonicalize_tone(z, a, b, c)
+        np.testing.assert_allclose(b2, q.mean(axis=0))
+        np.testing.assert_allclose(c2, (q - b2).mean(axis=1))

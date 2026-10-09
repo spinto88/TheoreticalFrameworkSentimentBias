@@ -14,11 +14,11 @@ style is. Adding the second-moment constraint gives
 
     P(c) ∝ exp(q c + lambda (1 - c^2))
 
-and the reparametrisation ``lt = log(2 cosh q) - lambda`` (written λ̃ in the
-notes) factorises the partition function, splitting each cell into two
-independent binomials:
+and the reparametrisation ``eta = log(2 cosh q) - lambda`` (η in the paper)
+factorises the partition function, splitting each cell into two independent
+binomials:
 
-    n_eval ~ Bin(n,      pi)   pi = expit(lt)          evaluative vs. neutral
+    n_eval ~ Bin(n,      pi)   pi = expit(eta)         evaluative vs. neutral
     n_pos  ~ Bin(n_eval, p)    p  = expit(2 q)         sign, given evaluative
 
 with ``n_eval = n_pos + n_neg``. The two blocks share no parameters:
@@ -27,7 +27,7 @@ with ``n_eval = n_pos + n_neg``. The two blocks share no parameters:
     functional form, flat layout and penalty of :mod:`sentiment_bias.model`,
     so it inherits the same symmetry group and the same
     :func:`sentiment_bias.model.canonicalize`;
-  - **evaluative block**, ``lt_ij = lambda0 + u[i] + t[j]`` — ``u[i]`` is the
+  - **evaluative block**, ``eta_ij = eta0 + u[i] + t[j]`` — ``u[i]`` is the
     outlet's evaluative propensity (high ``u`` means *fewer* neutrals) and
     ``t[j]`` the evaluative charge the subject draws.
 
@@ -36,14 +36,25 @@ Log-likelihoods, both omitting the multinomial coefficient exactly as
 models are on the same scale and can be compared on the same data::
 
     l_sign = sum_ij [ q s - n_eval log(2 cosh q) ]          s = n_pos - n_neg
-    l_eval = sum_ij [ n_eval lt - n log(1 + exp(lt)) ]
+    l_eval = sum_ij [ n_eval eta - n log(1 + exp(eta)) ]
 
-Setting ``lt = log(2 cosh q)`` (i.e. ``lambda = 0``) recovers the original
+Setting ``eta = log(2 cosh q)`` (i.e. ``lambda = 0``) recovers the original
 model's likelihood exactly.
 
+Optionally, the sign block carries an outlet tone ``c[i]``::
+
+    q_ij = dot(z[i], a[j]) + b[j] + c[i]
+
+capturing an outlet that is more positive or negative with every subject
+alike (a sensationalist or denunciatory style), so that ``z`` measures only
+how differently an outlet treats the subjects. It adds one symmetry, ``a ->
+a + g``, ``c -> c - z.g``, fixed by ``sum_j a[j] == 0``; see
+:func:`canonicalize_tone`. With ``k <= D + 1`` subjects the sign block
+becomes saturated (one parameter per cell and outlet).
+
 Flat layouts: the sign block uses ``x = [z (m*D), a (k*D), b (k)]`` as in
-:mod:`sentiment_bias.model`; the evaluative block uses
-``y = [lambda0, u (m), t (k)]``.
+:mod:`sentiment_bias.model`, followed by ``c (m)`` when the outlet tone is
+included; the evaluative block uses ``y = [eta0, u (m), t (k)]``.
 """
 
 import numpy as np
@@ -52,6 +63,10 @@ from numpy.typing import NDArray
 from sentiment_bias import model
 
 __all__ = [
+    "pack_sign",
+    "unpack_sign",
+    "sign_log_odds",
+    "canonicalize_tone",
     "pack_evaluative",
     "unpack_evaluative",
     "evaluative_logit",
@@ -82,58 +97,140 @@ def _cell_statistics(
     return s, n_eval, n
 
 
+def pack_sign(
+    z: NDArray[np.float64],
+    a: NDArray[np.float64],
+    b: NDArray[np.float64],
+    c: NDArray[np.float64] | None = None,
+) -> NDArray[np.float64]:
+    """Flatten the sign block's ``(z, a, b)``, plus ``c`` if given."""
+    x = model.pack(z, a, b)
+    return x if c is None else np.concatenate([x, np.ravel(c)])
+
+
+def unpack_sign(
+    x: NDArray[np.float64],
+    n_outlets: int,
+    n_subjects: int,
+    n_dimensions: int = 1,
+    outlet_tone: bool = False,
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """Split the sign block's vector into ``(z, a, b, c)``.
+
+    Without the outlet tone ``c`` is returned as zeros, so ``q`` can always
+    be computed as ``sign_log_odds(z, a, b, c)``.
+    """
+    if outlet_tone:
+        z, a, b = model.unpack(x[:-n_outlets], n_outlets, n_subjects, n_dimensions)
+        return z, a, b, x[-n_outlets:]
+    z, a, b = model.unpack(x, n_outlets, n_subjects, n_dimensions)
+    return z, a, b, np.zeros(n_outlets)
+
+
+def sign_log_odds(
+    z: NDArray[np.float64],
+    a: NDArray[np.float64],
+    b: NDArray[np.float64],
+    c: NDArray[np.float64] | None = None,
+) -> NDArray[np.float64]:
+    """``q_ij = dot(z[i], a[j]) + b[j] (+ c[i])``, shape ``(m, k)``."""
+    q = model.log_odds(z, a, b)
+    return q if c is None else q + np.asarray(c)[:, None]
+
+
+def canonicalize_tone(
+    z: NDArray[np.float64],
+    a: NDArray[np.float64],
+    b: NDArray[np.float64],
+    c: NDArray[np.float64],
+    sign_reference_idx: int = 0,
+    sign_reference_positive: bool = True,
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """Canonical gauge for the sign block with an outlet tone.
+
+    Every ``q_ij`` is left unchanged. On top of the symmetries handled by
+    :func:`sentiment_bias.model.canonicalize`, the tone adds two:
+
+    - ``a[j] -> a[j] + g``, ``c[i] -> c[i] - dot(z[i], g)``: fixed by
+      ``sum_j a[j] == 0`` (per dimension);
+    - ``c[i] -> c[i] + d``, ``b[j] -> b[j] - d``: fixed by ``sum_i c[i] == 0``.
+
+    Then ``b[j]`` is still the average of ``q_ij`` over outlets, and ``c[i]``
+    is the average over subjects of ``q_ij - b[j]``: how much more positive
+    outlet *i* is than average, with every subject alike. The remaining
+    steps (principal axes, unit norm, reflections) are those of
+    :func:`sentiment_bias.model.canonicalize`, which preserve both sums.
+
+    Returns:
+        The canonicalized ``(z, a, b, c)``.
+    """
+    centre = z.mean(axis=0)
+    z = z - centre
+    b = b + a @ centre
+    shift = a.mean(axis=0)
+    a = a - shift
+    c = c + z @ shift
+    level = float(np.mean(c))
+    c = c - level
+    b = b + level
+    z, a, b = model.canonicalize(
+        z, a, b, sign_reference_idx=sign_reference_idx, sign_reference_positive=sign_reference_positive,
+    )
+    return z, a, b, c
+
+
 def pack_evaluative(
-    lambda0: float,
+    eta0: float,
     u: NDArray[np.float64],
     t: NDArray[np.float64],
 ) -> NDArray[np.float64]:
-    """Flatten ``(lambda0, u, t)`` into the evaluative block's vector.
+    """Flatten ``(eta0, u, t)`` into the evaluative block's vector.
 
     Args:
-        lambda0: Global evaluative logit.
+        eta0: Global evaluative logit.
         u: Outlet evaluative propensity, shape ``(m,)``.
         t: Subject evaluative charge, shape ``(k,)``.
 
     Returns:
         Flat vector of length ``1 + m + k``.
     """
-    return np.concatenate([[float(lambda0)], np.ravel(u), np.ravel(t)])
+    return np.concatenate([[float(eta0)], np.ravel(u), np.ravel(t)])
 
 
 def unpack_evaluative(
     y: NDArray[np.float64],
     n_outlets: int,
 ) -> tuple[float, NDArray[np.float64], NDArray[np.float64]]:
-    """Split the evaluative block's vector back into ``(lambda0, u, t)``.
+    """Split the evaluative block's vector back into ``(eta0, u, t)``.
 
     Args:
         y: Flat vector of length ``1 + m + k``.
         n_outlets: Number of outlets *m*.
 
     Returns:
-        ``(lambda0, u, t)`` with ``u`` of shape ``(m,)`` and ``t`` of
+        ``(eta0, u, t)`` with ``u`` of shape ``(m,)`` and ``t`` of
         shape ``(k,)``.
     """
     return float(y[0]), y[1:1 + n_outlets], y[1 + n_outlets:]
 
 
 def evaluative_logit(
-    lambda0: float,
+    eta0: float,
     u: NDArray[np.float64],
     t: NDArray[np.float64],
 ) -> NDArray[np.float64]:
-    """Compute ``lt_ij = lambda0 + u[i] + t[j]``, the logit of P(evaluative).
+    """Compute ``eta_ij = eta0 + u[i] + t[j]``, the logit of P(evaluative).
 
     Args:
-        lambda0: Global evaluative logit.
+        eta0: Global evaluative logit.
         u: Outlet evaluative propensity, shape ``(m,)``.
         t: Subject evaluative charge, shape ``(k,)``.
 
     Returns:
         Array of shape ``(m, k)``. The neutral share of cell ``(i, j)`` is
-        ``1 / (1 + exp(lt_ij))``.
+        ``1 / (1 + exp(eta_ij))``.
     """
-    return lambda0 + np.asarray(u)[:, None] + np.asarray(t)[None, :]
+    return eta0 + np.asarray(u)[:, None] + np.asarray(t)[None, :]
 
 
 # --------------------------------------------------------------------------
@@ -145,6 +242,7 @@ def sign_log_likelihood(
     x: NDArray[np.float64],
     counts: NDArray[np.int_],
     n_dimensions: int = 1,
+    outlet_tone: bool = False,
     *,
     penalized: bool = True,
 ) -> float:
@@ -154,21 +252,23 @@ def sign_log_likelihood(
     contributes nothing, rather than being treated as ``q = 0``.
 
     Args:
-        x: Flat parameter vector ``[z, a, b]`` of length ``(m + k) * D + k``.
+        x: Flat parameter vector ``[z, a, b]`` of length ``(m + k) * D + k``,
+            followed by ``c`` (length ``m``) if ``outlet_tone``.
         counts: Mention counts, shape ``(m, k, 3)``.
         n_dimensions: Number of latent dimensions D.
+        outlet_tone: Whether ``x`` includes the outlet tone ``c``.
         penalized: Whether to subtract the same L2 penalty as
             :func:`sentiment_bias.model.log_likelihood`, on every scalar of
-            ``z``, ``a`` and ``b``. The unpenalised value depends on the
-            parameters only through ``q``.
+            ``x``. The unpenalised value depends on the parameters only
+            through ``q``.
 
     Returns:
         The log-likelihood (higher is better).
     """
     m, k = counts.shape[0], counts.shape[1]
-    z, a, b = model.unpack(x, m, k, n_dimensions)
+    z, a, b, c = unpack_sign(x, m, k, n_dimensions, outlet_tone)
     s, n_eval, _ = _cell_statistics(counts)
-    q = model.log_odds(z, a, b)
+    q = sign_log_odds(z, a, b, c)
 
     logl = float(np.sum(q * s - n_eval * np.logaddexp(q, -q)))
     if penalized:
@@ -180,15 +280,17 @@ def negative_sign_log_likelihood(
     x: NDArray[np.float64],
     counts: NDArray[np.int_],
     n_dimensions: int = 1,
+    outlet_tone: bool = False,
 ) -> float:
-    """Return ``-sign_log_likelihood(x, counts, n_dimensions)``, penalised."""
-    return -sign_log_likelihood(x, counts, n_dimensions)
+    """Return ``-sign_log_likelihood(x, counts, n_dimensions, outlet_tone)``, penalised."""
+    return -sign_log_likelihood(x, counts, n_dimensions, outlet_tone)
 
 
 def grad_negative_sign_log_likelihood(
     x: NDArray[np.float64],
     counts: NDArray[np.int_],
     n_dimensions: int = 1,
+    outlet_tone: bool = False,
 ) -> NDArray[np.float64]:
     """Gradient of the negative penalised sign log-likelihood.
 
@@ -197,21 +299,23 @@ def grad_negative_sign_log_likelihood(
     - ``dL/dz[i] = sum_j r_ij a[j] - z[i]``
     - ``dL/da[j] = sum_i r_ij z[i] - a[j]``
     - ``dL/db[j] = sum_i r_ij      - b[j]``
+    - ``dL/dc[i] = sum_j r_ij      - c[i]``   (with the outlet tone)
 
     Args:
-        x: Flat parameter vector ``[z, a, b]``.
+        x: Flat parameter vector ``[z, a, b]``, plus ``c`` if ``outlet_tone``.
         counts: Mention counts, shape ``(m, k, 3)``.
         n_dimensions: Number of latent dimensions D.
+        outlet_tone: Whether ``x`` includes the outlet tone ``c``.
 
     Returns:
         Gradient vector, same length as ``x``.
     """
     m, k = counts.shape[0], counts.shape[1]
-    z, a, b = model.unpack(x, m, k, n_dimensions)
+    z, a, b, c = unpack_sign(x, m, k, n_dimensions, outlet_tone)
     s, n_eval, _ = _cell_statistics(counts)
-    r = s - n_eval * np.tanh(model.log_odds(z, a, b))
+    r = s - n_eval * np.tanh(sign_log_odds(z, a, b, c))
 
-    grad = model.pack(r @ a, r.T @ z, r.sum(axis=0)) - x
+    grad = pack_sign(r @ a, r.T @ z, r.sum(axis=0), r.sum(axis=1) if outlet_tone else None) - x
     return -grad
 
 
@@ -226,16 +330,16 @@ def evaluative_log_likelihood(
     *,
     penalized: bool = True,
 ) -> float:
-    """Log-likelihood of the evaluative block, ``sum[n_eval lt - n log(1+e^lt)]``.
+    """Log-likelihood of the evaluative block, ``sum[n_eval eta - n log(1+e^eta)]``.
 
     The sign of the evaluative mentions does not enter.
 
     Args:
-        y: Flat vector ``[lambda0, u, t]`` of length ``1 + m + k``.
+        y: Flat vector ``[eta0, u, t]`` of length ``1 + m + k``.
         counts: Mention counts, shape ``(m, k, 3)``.
         penalized: Whether to subtract ``0.5 * (sum(u**2) + sum(t**2))``.
-            ``lambda0`` is deliberately left unpenalised: then the
-            optimality condition for ``lambda0`` forces ``sum(u) ==
+            ``eta0`` is deliberately left unpenalised: then the
+            optimality condition for ``eta0`` forces ``sum(u) ==
             sum(t) == 0`` at the optimum, so the penalised optimum is
             already in the canonical gauge.
 
@@ -243,11 +347,11 @@ def evaluative_log_likelihood(
         The log-likelihood (higher is better).
     """
     m = counts.shape[0]
-    lambda0, u, t = unpack_evaluative(y, m)
+    eta0, u, t = unpack_evaluative(y, m)
     _, n_eval, n = _cell_statistics(counts)
-    lt = evaluative_logit(lambda0, u, t)
+    eta = evaluative_logit(eta0, u, t)
 
-    logl = float(np.sum(n_eval * lt - n * np.logaddexp(0.0, lt)))
+    logl = float(np.sum(n_eval * eta - n * np.logaddexp(0.0, eta)))
     if penalized:
         logl -= 0.5 * float(np.sum(u ** 2) + np.sum(t ** 2))
     return logl
@@ -267,24 +371,24 @@ def grad_negative_evaluative_log_likelihood(
 ) -> NDArray[np.float64]:
     """Gradient of the negative penalised evaluative log-likelihood.
 
-    With the residual ``r_ij = n_eval_ij - n_ij * expit(lt_ij)``:
+    With the residual ``r_ij = n_eval_ij - n_ij * expit(eta_ij)``:
 
-    - ``dL/dlambda0 = sum_ij r_ij``
+    - ``dL/deta0 = sum_ij r_ij``
     - ``dL/du[i]    = sum_j  r_ij - u[i]``
     - ``dL/dt[j]    = sum_i  r_ij - t[j]``
 
     Args:
-        y: Flat vector ``[lambda0, u, t]``.
+        y: Flat vector ``[eta0, u, t]``.
         counts: Mention counts, shape ``(m, k, 3)``.
 
     Returns:
         Gradient vector, same length as ``y``.
     """
     m = counts.shape[0]
-    lambda0, u, t = unpack_evaluative(y, m)
+    eta0, u, t = unpack_evaluative(y, m)
     _, n_eval, n = _cell_statistics(counts)
-    lt = evaluative_logit(lambda0, u, t)
-    r = n_eval - n / (1.0 + np.exp(-lt))
+    eta = evaluative_logit(eta0, u, t)
+    r = n_eval - n / (1.0 + np.exp(-eta))
 
     grad = pack_evaluative(r.sum(), r.sum(axis=1) - u, r.sum(axis=0) - t)
     return -grad
@@ -300,56 +404,57 @@ def log_likelihood(
     y: NDArray[np.float64],
     counts: NDArray[np.int_],
     n_dimensions: int = 1,
+    outlet_tone: bool = False,
 ) -> float:
     """Unpenalised log-likelihood of the full model, ``l_sign + l_eval``.
 
-    Depends on the parameters only through ``q`` and ``lt``, hence is
+    Depends on the parameters only through ``q`` and ``eta``, hence is
     invariant under every reparametrisation the model admits, and is on the
     same scale as ``sentiment_bias.model.log_likelihood(..., penalized=False)``.
     """
     return (
-        sign_log_likelihood(x, counts, n_dimensions, penalized=False)
+        sign_log_likelihood(x, counts, n_dimensions, outlet_tone, penalized=False)
         + evaluative_log_likelihood(y, counts, penalized=False)
     )
 
 
 def probabilities(
     q: NDArray[np.float64],
-    lt: NDArray[np.float64],
+    eta: NDArray[np.float64],
 ) -> NDArray[np.float64]:
     """Category probabilities for every cell.
 
     ``P(+-1) = pi * expit(+-2q)`` and ``P(0) = 1 - pi``, with
-    ``pi = expit(lt)``.
+    ``pi = expit(eta)``.
 
     Args:
         q: Sign log-odds, shape ``(m, k)``.
-        lt: Evaluative logits, shape ``(m, k)``.
+        eta: Evaluative logits, shape ``(m, k)``.
 
     Returns:
         Array of shape ``(m, k, 3)`` ordered (negative, neutral, positive),
         summing to one along the last axis.
     """
-    pi = 1.0 / (1.0 + np.exp(-lt))
+    pi = 1.0 / (1.0 + np.exp(-eta))
     p_pos = 1.0 / (1.0 + np.exp(-2.0 * q))
     return np.stack([pi * (1.0 - p_pos), 1.0 - pi, pi * p_pos], axis=-1)
 
 
 def canonicalize_evaluative(
-    lambda0: float,
+    eta0: float,
     u: NDArray[np.float64],
     t: NDArray[np.float64],
 ) -> tuple[float, NDArray[np.float64], NDArray[np.float64]]:
     """Fix the evaluative block's gauge: ``sum(u) == sum(t) == 0``.
 
-    The likelihood is invariant under ``u -> u + c, lambda0 -> lambda0 - c``
+    The likelihood is invariant under ``u -> u + c, eta0 -> eta0 - c``
     and likewise for ``t``. This centres both and absorbs the means into
-    ``lambda0``, leaving every ``lt_ij`` unchanged. Unlike
+    ``eta0``, leaving every ``eta_ij`` unchanged. Unlike
     :func:`sentiment_bias.model.canonicalize` it does not move the solution
     off the penalised optimum, which already satisfies these constraints.
 
     Returns:
-        The centred ``(lambda0, u, t)``.
+        The centred ``(eta0, u, t)``.
     """
     u_mean, t_mean = float(np.mean(u)), float(np.mean(t))
-    return float(lambda0) + u_mean + t_mean, u - u_mean, t - t_mean
+    return float(eta0) + u_mean + t_mean, u - u_mean, t - t_mean

@@ -284,14 +284,14 @@ The model above cannot represent mostly-neutral coverage: with `P(c) ∝ exp(q c
 `fit_neutral` / `simulate_neutral` implement the extension in `neutros_extension.md`, alongside the original model rather than replacing it. Adding the second-moment constraint and reparametrising factorises each cell into two independent binomials:
 
 ```
-n_eval ~ Bin(n,      expit(lt_ij))     lt_ij = λ̃₀ + u[i] + t[j]          evaluative vs. neutral
-n_pos  ~ Bin(n_eval, expit(2 q_ij))    q_ij  = z[i] · a[j] + b[j]         sign, given evaluative
+n_eval ~ Bin(n,      expit(eta_ij))    eta_ij = eta0 + u[i] + t[j]       evaluative vs. neutral
+n_pos  ~ Bin(n_eval, expit(2 q_ij))    q_ij   = z[i] · a[j] + b[j]       sign, given evaluative
 ```
 
 | Parameter | Shape | Interpretation |
 |---|---|---|
 | `z`, `a`, `b` | as before | Same functional form, but fitted on evaluative mentions only: `q` is now a clean positive-vs-negative log-odds, independent of the neutral rate — and of the classifier's neutrality threshold. |
-| `lambda0` | scalar | Global logit of the evaluative (non-neutral) share. |
+| `eta0` | scalar | Global logit of the evaluative (non-neutral) share. |
 | `u[i]` | one per outlet | Evaluative propensity. **High `u` means more evaluative, i.e. fewer neutrals.** Net of `t`, so not the ranking of raw neutral shares. |
 | `t[j]` | one per subject | Evaluative charge the subject draws. |
 
@@ -302,15 +302,27 @@ nfit.subjects            # a, b and t, one row per subject
 nfit.neutral_fraction()  # fitted P(neutral), outlets × subjects
 nfit.log_odds()          # q_ij, as for BiasFit
 
-tensor = sb.simulate_neutral(z, a, b, lambda0, u, t, n_mentions=100, seed=0)
+tensor = sb.simulate_neutral(z, a, b, eta0, u, t, n_mentions=100, seed=0)
 ```
 
 The two blocks share no parameters and are maximised separately:
 
 - **Sign block** — same L2 penalty, `[-5, 5]` box, restarts and `canonicalize` as `fit`. So the identifiability story above carries over unchanged: the residual ambiguity is `O(D)` and the reported gauge is the same (`sum(z) = 0`, principal axes, `sum(z²) = 1`). This deliberately differs from the convention sketched in `neutros_extension.md` §5 (whitening `Z` and diagonalising `AᵀA`), which would destroy the identified eigenvalue ratios of `zᵀz`.
-- **Evaluative block** — concave, so one run suffices. Its only degeneracy is additive (`u → u + c`, `λ̃₀ → λ̃₀ − c`, likewise `t`), fixed by `sum(u) = sum(t) = 0`. `u` and `t` carry the L2 penalty but `λ̃₀` does not, which makes the penalised optimum satisfy those constraints on its own — so unlike the sign block, centring does not move the solution off the optimum.
+- **Evaluative block** — concave, so one run suffices. Its only degeneracy is additive (`u → u + c`, `η₀ → η₀ − c`, likewise `t`), fixed by `sum(u) = sum(t) = 0`. `u` and `t` carry the L2 penalty but `η₀` does not, which makes the penalised optimum satisfy those constraints on its own — so unlike the sign block, centring does not move the solution off the optimum.
 
-`nfit.log_likelihood` (the sum of `log_likelihood_sign` and `log_likelihood_evaluative`) omits the same multinomial coefficient as `BiasFit.log_likelihood`, so the two models can be compared on the same data. The original model is the special case `lt_ij = log(2 cosh q_ij)`.
+`nfit.log_likelihood` (the sum of `log_likelihood_sign` and `log_likelihood_evaluative`) omits the same multinomial coefficient as `BiasFit.log_likelihood`, so the two models can be compared on the same data. The original model is the special case `eta_ij = log(2 cosh q_ij)`.
+
+### Outlet tone
+
+`fit_neutral(..., outlet_tone=True)` adds one parameter per outlet to the sign block:
+
+```
+q_ij = z[i] · a[j] + b[j] + c[i]
+```
+
+`c[i]` absorbs how positive or negative an outlet is with *every* subject alike — a sensationalist or denunciatory style — so that `z` measures only how differently the outlet treats the subjects. Without it, that tone leaks into `z` whenever `sum(a) != 0`. It adds one symmetry (`a → a + g`, `c → c − z·g`), fixed by `sum_j a[j] = 0`, plus `sum_i c[i] = 0`; with these, `b[j]` is still the average of `q` over outlets and `c[i]` the average over subjects of `q_ij − b[j]`. `nfit.c` is `None` when the tone is not fitted.
+
+With `k <= D + 1` subjects the sign block becomes saturated — one parameter per cell and outlet — so the tone is only a testable addition when there are more subjects than `D + 1` (e.g. 1D with 3 or more subjects).
 
 On synthetic data with 64% neutral mentions (30 outlets, 5 subjects, ~150 mentions per cell), `fit_neutral` recovered `z` with correlation 0.993 against the truth and `u`, `t` with 0.994 and 0.999; `fit` on the same counts reached 0.848 for `z`, and its log-likelihood was lower by ~7360.
 

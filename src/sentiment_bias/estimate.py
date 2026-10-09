@@ -132,6 +132,7 @@ def fit_neutral(
     bounds: tuple[float, float] = (-5.0, 5.0),
     tol: float = 1e-6,
     seed: int | np.random.Generator | None = None,
+    outlet_tone: bool = False,
 ) -> NeutralFit:
     """Estimate the neutral-aware model from mention counts.
 
@@ -144,12 +145,20 @@ def fit_neutral(
        :func:`sentiment_bias.model.canonicalize` afterwards — so the
        residual ``O(D)`` ambiguity and the reported gauge are exactly those
        of :func:`fit`.
-    2. **Evaluative block**, ``lt_ij = lambda0 + u[i] + t[j]``. Concave, so
+    2. **Evaluative block**, ``eta_ij = eta0 + u[i] + t[j]``. Concave, so
        a single run from the pooled evaluative share suffices; then
        centred so ``sum(u) == sum(t) == 0``.
 
     Takes the same arguments as :func:`fit`; ``n_restarts`` applies to the
     sign block only and ``bounds`` to every parameter of both blocks.
+
+    With ``outlet_tone=True`` the sign block becomes ``q_ij = dot(z[i],
+    a[j]) + b[j] + c[i]``: ``c`` absorbs how positive or negative an outlet
+    is with every subject alike, so that ``z`` measures only how differently
+    it treats them. The fit is then canonicalized with
+    :func:`sentiment_bias.model_neutral.canonicalize_tone`, which adds
+    ``sum_j a[j] == 0`` and ``sum_i c[i] == 0`` to the usual gauge. With
+    ``k <= D + 1`` subjects the sign block is saturated.
 
     Returns:
         A :class:`~sentiment_bias.results.NeutralFit`.
@@ -165,7 +174,7 @@ def fit_neutral(
     rng = np.random.default_rng(seed)
 
     # Sign block
-    n_sign = (m + k) * n_dimensions + k
+    n_sign = (m + k) * n_dimensions + k + (m if outlet_tone else 0)
     box_sign = Bounds([bounds[0]] * n_sign, [bounds[1]] * n_sign)
     best: OptimizeResult | None = None
     losses: list[float] = []
@@ -174,7 +183,7 @@ def fit_neutral(
         solution: OptimizeResult = minimize(
             fun=model_neutral.negative_sign_log_likelihood,
             x0=x0,
-            args=(counts, n_dimensions),
+            args=(counts, n_dimensions, outlet_tone),
             method="L-BFGS-B",
             jac=model_neutral.grad_negative_sign_log_likelihood,
             bounds=box_sign,
@@ -184,18 +193,26 @@ def fit_neutral(
         if best is None or solution.fun < best.fun:
             best = solution
 
-    z, a, b = model.unpack(best.x, m, k, n_dimensions)
+    z, a, b, c = model_neutral.unpack_sign(best.x, m, k, n_dimensions, outlet_tone)
     index = (
         tensor.outlets.index(sign_reference_outlet)
         if sign_reference_outlet is not None
         else 0
     )
-    z, a, b = model.canonicalize(
-        z, a, b,
-        sign_reference_idx=index,
-        sign_reference_positive=sign_reference_positive,
-    )
-    x = model.pack(z, a, b)
+    if outlet_tone:
+        z, a, b, c = model_neutral.canonicalize_tone(
+            z, a, b, c,
+            sign_reference_idx=index,
+            sign_reference_positive=sign_reference_positive,
+        )
+    else:
+        z, a, b = model.canonicalize(
+            z, a, b,
+            sign_reference_idx=index,
+            sign_reference_positive=sign_reference_positive,
+        )
+        c = None
+    x = model_neutral.pack_sign(z, a, b, c)
 
     # Evaluative block
     n_eval = 1 + m + k
@@ -212,13 +229,13 @@ def fit_neutral(
         bounds=Bounds([bounds[0]] * n_eval, [bounds[1]] * n_eval),
         tol=tol,
     )
-    lambda0, u, t = model_neutral.unpack_evaluative(evaluative_solution.x, m)
-    lambda0, u, t = model_neutral.canonicalize_evaluative(lambda0, u, t)
-    y = model_neutral.pack_evaluative(lambda0, u, t)
+    eta0, u, t = model_neutral.unpack_evaluative(evaluative_solution.x, m)
+    eta0, u, t = model_neutral.canonicalize_evaluative(eta0, u, t)
+    y = model_neutral.pack_evaluative(eta0, u, t)
 
     loss_sign = float(best.fun)
     loss_evaluative = float(evaluative_solution.fun)
-    ll_sign = model_neutral.sign_log_likelihood(x, counts, n_dimensions, penalized=False)
+    ll_sign = model_neutral.sign_log_likelihood(x, counts, n_dimensions, outlet_tone, penalized=False)
     ll_evaluative = model_neutral.evaluative_log_likelihood(y, counts, penalized=False)
     outlets = pd.Index(tensor.outlets, name="outlet")
     subjects = pd.Index(tensor.subjects, name="subject")
@@ -227,7 +244,7 @@ def fit_neutral(
         z=pd.DataFrame(z, index=outlets, columns=columns),
         a=pd.DataFrame(a, index=subjects, columns=columns),
         b=pd.Series(b, index=subjects, name="b"),
-        lambda0=lambda0,
+        eta0=eta0,
         u=pd.Series(u, index=outlets, name="u"),
         t=pd.Series(t, index=subjects, name="t"),
         loss_sign=loss_sign,
@@ -243,4 +260,5 @@ def fit_neutral(
         data=tensor,
         x=x,
         y=y,
+        c=None if c is None else pd.Series(c, index=outlets, name="c"),
     )

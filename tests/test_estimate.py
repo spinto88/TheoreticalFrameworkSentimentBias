@@ -624,7 +624,7 @@ class TestFitNeutral:
         )
         np.testing.assert_allclose(
             result.y,
-            model_neutral.pack_evaluative(result.lambda0, result.u.to_numpy(), result.t.to_numpy()),
+            model_neutral.pack_evaluative(result.eta0, result.u.to_numpy(), result.t.to_numpy()),
         )
 
     @patch("sentiment_bias.estimate.minimize")
@@ -675,3 +675,46 @@ class TestFitNeutral:
             fit_neutral(NEUTRAL_COUNTS, n_dimensions=0)
         with pytest.raises(ValueError):
             fit_neutral(NEUTRAL_COUNTS, n_restarts=0)
+
+
+class TestFitNeutralOutletTone:
+    @patch("sentiment_bias.estimate.minimize")
+    def test_sign_x0_includes_tone(self, mock_min):
+        from sentiment_bias import fit_neutral
+
+        mock_min.side_effect = neutral_side_effect(3, 2)
+        fit_neutral(NEUTRAL_COUNTS, outlet_tone=True)
+        sign_call = mock_min.call_args_list[0]
+        assert len(sign_call.kwargs["x0"]) == n_params(3, 2) + 3
+        assert sign_call.kwargs["args"][-1] is True
+
+    @patch("sentiment_bias.estimate.minimize")
+    def test_without_tone_c_is_none(self, mock_min):
+        from sentiment_bias import fit_neutral
+
+        mock_min.side_effect = neutral_side_effect(3, 2)
+        result = fit_neutral(NEUTRAL_COUNTS)
+        assert result.c is None and not result.outlet_tone
+
+    @pytest.mark.parametrize("n_dimensions", [1, 2])
+    @patch("sentiment_bias.estimate.minimize")
+    def test_tone_gauge_is_applied(self, mock_min, n_dimensions):
+        from sentiment_bias import fit_neutral
+
+        counts = np.random.default_rng(3).integers(1, 20, size=(6, 4, 3))
+        mock_min.side_effect = neutral_side_effect(6, 4, n_dimensions)
+        result = fit_neutral(counts, n_dimensions=n_dimensions, outlet_tone=True)
+        assert result.outlet_tone
+        np.testing.assert_allclose(result.a.sum().to_numpy(), 0.0, atol=1e-12)
+        assert result.c.sum() == pytest.approx(0.0, abs=1e-12)
+        np.testing.assert_allclose(result.b.to_numpy(), result.log_odds().mean(axis=0).to_numpy())
+
+    @patch("sentiment_bias.estimate.minimize")
+    def test_tone_log_likelihood_is_recomputable(self, mock_min):
+        from sentiment_bias import fit_neutral, model_neutral
+
+        mock_min.side_effect = neutral_side_effect(3, 2)
+        result = fit_neutral(NEUTRAL_COUNTS, outlet_tone=True)
+        assert result.log_likelihood == pytest.approx(
+            model_neutral.log_likelihood(result.x, result.y, NEUTRAL_COUNTS, 1, True)
+        )

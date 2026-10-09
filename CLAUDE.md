@@ -81,12 +81,13 @@ It is unit **norm**, not unit variance (`var(z) == 1/m`; with zero mean the two 
 
 ### Neutral-aware model (`model_neutral.py`, `fit_neutral`, `simulate_neutral`, `NeutralFit`)
 
-An extension that lives **alongside** the original model and does not change it (derivation in `neutros_extension.md`). The original caps the neutral share at 1/3; this one splits each cell into two independent binomials: a **sign block** `n_pos ~ Bin(n_eval, expit(2q))` with the same `q = z·a + b`, and an **evaluative block** `n_eval ~ Bin(n, expit(lt))` with `lt = lambda0 + u[i] + t[j]`. High `u` means *fewer* neutrals.
+An extension that lives **alongside** the original model and does not change it (derivation in `neutros_extension.md`). The original caps the neutral share at 1/3; this one splits each cell into two independent binomials: a **sign block** `n_pos ~ Bin(n_eval, expit(2q))` with the same `q = z·a + b`, and an **evaluative block** `n_eval ~ Bin(n, expit(eta))` with `eta = eta0 + u[i] + t[j]`. High `u` means *fewer* neutrals.
 
-- `model_neutral.py` is pure NumPy and vectorised, and reuses `model.pack`/`unpack`/`log_odds`. The sign block uses the `[z, a, b]` layout and penalty of `model.py`; the evaluative block uses `y = [lambda0, u, t]`.
-- **Gauge:** the sign block reuses `model.canonicalize` unchanged, so everything in the identifiability section applies verbatim. It deliberately does *not* follow the doc's §5 convention (whiten `Z`, diagonalise `AᵀA`). `lambda0` is unpenalised, which makes the penalised optimum already satisfy `sum(u) = sum(t) = 0`; `canonicalize_evaluative` just enforces it numerically.
-- Both log-likelihoods omit the multinomial coefficient exactly as `model.log_likelihood` does, so `NeutralFit.log_likelihood` and `BiasFit.log_likelihood` are comparable. `lt = log(2 cosh q)` reproduces the original model exactly, and that is tested.
+- `model_neutral.py` is pure NumPy and vectorised, and reuses `model.pack`/`unpack`/`log_odds`. The sign block uses the `[z, a, b]` layout and penalty of `model.py`; the evaluative block uses `y = [eta0, u, t]`.
+- **Gauge:** the sign block reuses `model.canonicalize` unchanged, so everything in the identifiability section applies verbatim. It deliberately does *not* follow the doc's §5 convention (whiten `Z`, diagonalise `AᵀA`). `eta0` is unpenalised, which makes the penalised optimum already satisfy `sum(u) = sum(t) = 0`; `canonicalize_evaluative` just enforces it numerically.
+- Both log-likelihoods omit the multinomial coefficient exactly as `model.log_likelihood` does, so `NeutralFit.log_likelihood` and `BiasFit.log_likelihood` are comparable. `eta = log(2 cosh q)` reproduces the original model exactly, and that is tested.
 - `fit_neutral` calls `minimize` `n_restarts + 1` times (sign restarts, then one evaluative run). Tests that mock it need a `side_effect` that sizes `x` from `x0`.
+- `outlet_tone=True` appends `c` (length `m`) to the sign vector and canonicalizes with `model_neutral.canonicalize_tone`, which fixes the extra symmetry `a → a + g, c → c − z·g` by `sum_j a[j] = 0` and `sum_i c[i] = 0` before the usual `canonicalize`. The tone flag travels as the 4th positional arg of the sign-block objective (`args=(counts, D, outlet_tone)`). Saturated when `k <= D + 1`.
 
 ### API (`src/sentiment_bias/api/`)
 

@@ -131,8 +131,8 @@ class NeutralFit:
 
     Returned by :func:`sentiment_bias.fit_neutral`. The model has two
     independent blocks (see :mod:`sentiment_bias.model_neutral`): the sign
-    block ``q_ij = dot(z[i], a[j]) + b[j]``, fitted on evaluative mentions
-    only, and the evaluative block ``lt_ij = lambda0 + u[i] + t[j]``, the
+    block ``q_ij = dot(z[i], a[j]) + b[j]`` (``+ c[i]`` with the outlet
+    tone), fitted on evaluative mentions only, and the evaluative block ``eta_ij = eta0 + u[i] + t[j]``, the
     logit of the share of non-neutral mentions.
 
     Attributes:
@@ -140,7 +140,7 @@ class NeutralFit:
             Same gauge as :attr:`BiasFit.z`.
         a: Subject discrimination parameters, same columns as ``z``.
         b: Subject baseline sentiment.
-        lambda0: Global evaluative logit.
+        eta0: Global evaluative logit.
         u: Outlet evaluative propensity, summing to zero. High ``u`` means
             *more* evaluative, i.e. *fewer* neutral mentions; it is net of
             ``t`` and so not the ranking of raw neutral shares.
@@ -160,14 +160,18 @@ class NeutralFit:
         converged: Whether both blocks reported success.
         losses: Final sign-block loss of every restart.
         data: The mention counts that were fitted.
-        x: Sign-block vector ``[z, a, b]``, after canonicalization.
-        y: Evaluative-block vector ``[lambda0, u, t]``, after canonicalization.
+        x: Sign-block vector ``[z, a, b]`` (plus ``c``), after canonicalization.
+        y: Evaluative-block vector ``[eta0, u, t]``, after canonicalization.
+        c: Outlet tone, summing to zero, or None if it was not fitted. How
+            much more positive than average an outlet is with every subject
+            alike; with it, ``sum_j a[j] == 0`` and ``z`` measures only how
+            differently an outlet treats the subjects.
     """
 
     z: pd.DataFrame
     a: pd.DataFrame
     b: pd.Series
-    lambda0: float
+    eta0: float
     u: pd.Series
     t: pd.Series
     loss_sign: float
@@ -183,11 +187,18 @@ class NeutralFit:
     data: MentionTensor
     x: NDArray[np.float64]
     y: NDArray[np.float64]
+    c: pd.Series | None = None
+
+    @property
+    def outlet_tone(self) -> bool:
+        """Whether the sign block includes the outlet tone ``c``."""
+        return self.c is not None
 
     @property
     def outlets(self) -> pd.DataFrame:
-        """``z`` and ``u`` joined, one row per outlet."""
-        return self.z.join(self.u)
+        """``z``, ``c`` (if fitted) and ``u`` joined, one row per outlet."""
+        frame = self.z if self.c is None else self.z.join(self.c)
+        return frame.join(self.u)
 
     @property
     def subjects(self) -> pd.DataFrame:
@@ -196,23 +207,26 @@ class NeutralFit:
 
     @property
     def n_parameters(self) -> int:
-        """Raw parameter count, ``(m + k) * D + k + 1 + m + k``.
+        """Raw parameter count, ``(m + k) * D + k + 1 + m + k``, plus ``m`` with the tone.
 
         Counted the same way as :attr:`BiasFit.n_parameters`, without
         discounting gauge directions, so the two BICs are comparable.
         """
         m, k = len(self.z), len(self.a)
-        return (m + k) * self.n_dimensions + k + 1 + m + k
+        return (m + k) * self.n_dimensions + k + 1 + m + k + (m if self.outlet_tone else 0)
 
     def log_odds(self) -> pd.DataFrame:
         """Fitted sign log-odds ``q_ij``, outlets by subjects."""
-        q = model.log_odds(self.z.to_numpy(), self.a.to_numpy(), self.b.to_numpy())
+        q = model_neutral.sign_log_odds(
+            self.z.to_numpy(), self.a.to_numpy(), self.b.to_numpy(),
+            None if self.c is None else self.c.to_numpy(),
+        )
         return pd.DataFrame(q, index=self.z.index, columns=self.a.index)
 
     def evaluative_logit(self) -> pd.DataFrame:
-        """Fitted evaluative logits ``lt_ij``, outlets by subjects."""
-        lt = model_neutral.evaluative_logit(self.lambda0, self.u.to_numpy(), self.t.to_numpy())
-        return pd.DataFrame(lt, index=self.z.index, columns=self.a.index)
+        """Fitted evaluative logits ``eta_ij``, outlets by subjects."""
+        eta = model_neutral.evaluative_logit(self.eta0, self.u.to_numpy(), self.t.to_numpy())
+        return pd.DataFrame(eta, index=self.z.index, columns=self.a.index)
 
     def neutral_fraction(self) -> pd.DataFrame:
         """Fitted probability of a neutral mention, outlets by subjects."""
@@ -227,11 +241,12 @@ class NeutralFit:
     def summary(self) -> str:
         """Return a human-readable multi-line summary of the fit."""
         head = (
-            f"NeutralFit: D={self.n_dimensions}, {len(self.z)} outlets, {len(self.a)} subjects\n"
+            f"NeutralFit: D={self.n_dimensions}, {len(self.z)} outlets, {len(self.a)} subjects"
+            f"{', outlet tone' if self.outlet_tone else ''}\n"
             f"  loglik={self.log_likelihood:.4f} (sign {self.log_likelihood_sign:.4f}, "
             f"evaluative {self.log_likelihood_evaluative:.4f})  bic={self.bic:.2f}\n"
             f"  restarts={self.n_restarts}  {'converged' if self.converged else 'NOT CONVERGED'}  "
-            f"lambda0={self.lambda0:.4f}\n"
+            f"eta0={self.eta0:.4f}\n"
             f"  {self.data.n_mentions} mentions, {self.n_parameters} parameters\n"
         )
         return (
@@ -243,7 +258,12 @@ class NeutralFit:
         """Return a plain JSON-serialisable view of the estimated parameters."""
         return {
             "outlets": [
-                {"outlet": name, "z": row.tolist(), "u": float(self.u.loc[name])}
+                {
+                    "outlet": name,
+                    "z": row.tolist(),
+                    "u": float(self.u.loc[name]),
+                    **({} if self.c is None else {"c": float(self.c.loc[name])}),
+                }
                 for name, row in zip(self.z.index, self.z.to_numpy())
             ],
             "subjects": [
@@ -255,7 +275,7 @@ class NeutralFit:
                 }
                 for name, row in zip(self.a.index, self.a.to_numpy())
             ],
-            "lambda0": self.lambda0,
+            "eta0": self.eta0,
             "log_likelihood": self.log_likelihood,
             "bic": self.bic,
             "n_restarts": self.n_restarts,
@@ -265,6 +285,7 @@ class NeutralFit:
         status = "converged" if self.converged else "not-converged"
         return (
             f"<NeutralFit D={self.n_dimensions} outlets={len(self.z)} subjects={len(self.a)} "
+            f"{'tone ' if self.outlet_tone else ''}"
             f"loglik={self.log_likelihood:.2f} bic={self.bic:.1f} "
             f"restarts={self.n_restarts} {status}>"
         )

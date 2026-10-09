@@ -71,10 +71,11 @@ def simulate_neutral(
     z: ArrayLike,
     a: ArrayLike,
     b: ArrayLike,
-    lambda0: float,
+    eta0: float,
     u: ArrayLike,
     t: ArrayLike,
     *,
+    c: ArrayLike | None = None,
     n_mentions: int | ArrayLike | Literal["poisson"] = 100,
     mean_mentions: float | None = None,
     outlets: Sequence[str] | None = None,
@@ -86,8 +87,8 @@ def simulate_neutral(
     For every (outlet, subject) pair, ``N_ij`` mentions are split in two
     stages (see :mod:`sentiment_bias.model_neutral`)::
 
-        n_eval ~ Bin(N_ij,   expit(lambda0 + u[i] + t[j]))
-        n_pos  ~ Bin(n_eval, expit(2 * q_ij)),   q_ij = dot(z[i], a[j]) + b[j]
+        n_eval ~ Bin(N_ij,   expit(eta0 + u[i] + t[j]))
+        n_pos  ~ Bin(n_eval, expit(2 * q_ij)),   q_ij = dot(z[i], a[j]) + b[j] (+ c[i])
 
     with ``n_neu = N_ij - n_eval`` and ``n_neg = n_eval - n_pos``. Unlike
     :func:`simulate`, the neutral share is free: it is not capped at 1/3.
@@ -96,10 +97,11 @@ def simulate_neutral(
         z: Outlet bias, shape ``(m,)`` or ``(m, D)``; 1-D input means ``D=1``.
         a: Subject discrimination, shape ``(k,)`` or ``(k, D)``.
         b: Subject baseline sentiment, shape ``(k,)``.
-        lambda0: Global evaluative logit.
+        eta0: Global evaluative logit.
         u: Outlet evaluative propensity, shape ``(m,)``. Higher means fewer
             neutral mentions.
         t: Subject evaluative charge, shape ``(k,)``.
+        c: Optional outlet tone, shape ``(m,)``, added to ``q_ij``.
         n_mentions: As in :func:`simulate`.
         mean_mentions: As in :func:`simulate`.
         outlets: Outlet names; defaults to ``outlet_00``, ``outlet_01``, …
@@ -117,13 +119,16 @@ def simulate_neutral(
         raise ValueError(f"u must have shape ({m},), got {u_array.shape}")
     if t_array.shape != (k,):
         raise ValueError(f"t must have shape ({k},), got {t_array.shape}")
+    c_array = None if c is None else np.asarray(c, dtype=np.float64)
+    if c_array is not None and c_array.shape != (m,):
+        raise ValueError(f"c must have shape ({m},), got {c_array.shape}")
 
     rng = np.random.default_rng(seed)
     sizes = _resolve_sizes(n_mentions, mean_mentions, m, k, rng)
-    q = model.log_odds(z_array, a_array, b_array)
-    lt = model_neutral.evaluative_logit(float(lambda0), u_array, t_array)
+    q = model_neutral.sign_log_odds(z_array, a_array, b_array, c_array)
+    eta = model_neutral.evaluative_logit(float(eta0), u_array, t_array)
 
-    n_eval = rng.binomial(sizes, 1.0 / (1.0 + np.exp(-lt)))
+    n_eval = rng.binomial(sizes, 1.0 / (1.0 + np.exp(-eta)))
     n_pos = rng.binomial(n_eval, 1.0 / (1.0 + np.exp(-2.0 * q)))
     counts = np.stack([n_eval - n_pos, sizes - n_eval, n_pos], axis=-1).astype(np.int64)
 
