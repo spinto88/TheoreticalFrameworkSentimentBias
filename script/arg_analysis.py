@@ -1,6 +1,6 @@
 """Argentina 2023 con el modelo definitivo del paper: PASO, generales y ballotage.
 
-Modelo, con ``sb.fit_neutral(..., outlet_tone=True)``:
+Modelo, con ``sb.fit(..., outlet_tone=True)``:
 
     signo        q_ij   = a_j . z_i + b_j + v_i
     evaluativo   xi_ij  = xi0 + u_i + t_j
@@ -122,14 +122,14 @@ def load(case: str) -> sb.MentionTensor:
     return sb.read_json(DATA_DIR / CASES[case][0])
 
 
-def fit(tensor: sb.MentionTensor, restarts: int, seed: int, dimensions: int = 2) -> sb.NeutralFit:
-    return sb.fit_neutral(
+def fit(tensor: sb.MentionTensor, restarts: int, seed: int, dimensions: int = 2) -> sb.BiasFit:
+    return sb.fit(
         tensor, n_dimensions=dimensions, n_restarts=restarts, sign_reference_outlet=SIGN_REFERENCE,
         sign_reference_positive=False, tol=TOL, seed=seed, outlet_tone=True,
     )
 
 
-def check_conventions(result: sb.NeutralFit) -> None:
+def check_conventions(result: sb.BiasFit) -> None:
     z, a, b, v = result.z.to_numpy(), result.a.to_numpy(), result.b.to_numpy(), result.v.to_numpy()
     q = result.log_odds().to_numpy()
     gram = z.T @ z
@@ -148,7 +148,7 @@ def check_conventions(result: sb.NeutralFit) -> None:
     print(f"  Convenciones verificadas; z^T z = diag({', '.join(f'{x:.3f}' for x in np.diag(gram))})")
 
 
-def affinity(result: sb.NeutralFit) -> pd.DataFrame:
+def affinity(result: sb.BiasFit) -> pd.DataFrame:
     """z_i . a_j = q_ij - <q_.j>_i - v_i: cuánto más favorable que el promedio, más allá del tono."""
     q = result.log_odds()
     values = (q - q.mean(axis=0)).sub(result.v, axis=0)
@@ -179,7 +179,7 @@ def permutation_test(distances: np.ndarray, n_left: int) -> tuple[float, np.ndar
     return observed, null, float((null <= observed).mean())
 
 
-def validation(result: sb.NeutralFit) -> tuple[float, np.ndarray, float]:
+def validation(result: sb.BiasFit) -> tuple[float, np.ndarray, float]:
     """Test exacto de las etiquetas oficialismo/oposición sobre los perfiles de afinidad: observado, nulo y p."""
     labelled = GOVERNMENT + OPPOSITION
     missing = set(labelled) - set(result.z.index)
@@ -208,7 +208,7 @@ def plot_validation(test: tuple[float, np.ndarray, float], path: Path) -> None:
 # --- Figuras ------------------------------------------------------------------
 
 
-def plot_favored(result: sb.NeutralFit, path: Path) -> None:
+def plot_favored(result: sb.BiasFit, path: Path) -> None:
     """Cada medio en el panel del candidato que más favorece, ordenado de más a menos afín."""
     values = affinity(result)
     best = values.idxmax(axis=1)
@@ -237,7 +237,7 @@ def plot_favored(result: sb.NeutralFit, path: Path) -> None:
     plt.close(fig)
 
 
-def outlet_colors(result: sb.NeutralFit, index, by_affinity: bool, alpha: float) -> tuple[list, list]:
+def outlet_colors(result: sb.BiasFit, index, by_affinity: bool, alpha: float) -> tuple[list, list]:
     """Colores de los medios de ``index`` y entradas de la leyenda.
 
     Sin ``by_affinity``, por la etiqueta externa (oficialismo/oposición). Con
@@ -257,7 +257,7 @@ def outlet_colors(result: sb.NeutralFit, index, by_affinity: bool, alpha: float)
     return colors, [Patch(color=COLORS[s], label=f"{LABELS[s]} ({int((best == s).sum())})") for s in present]
 
 
-def plot_alignment_1d(result: sb.NeutralFit, path: Path, by_affinity: bool = False) -> None:
+def plot_alignment_1d(result: sb.BiasFit, path: Path, by_affinity: bool = False) -> None:
     """1D: z por medio en barras, con a por candidato en un inset.
 
     Los medios van coloreados por la etiqueta externa o, con ``by_affinity``,
@@ -300,7 +300,7 @@ def plot_alignment_1d(result: sb.NeutralFit, path: Path, by_affinity: bool = Fal
     plt.close(fig)
 
 
-def plot_alignment_2d(result: sb.NeutralFit, path: Path, by_affinity: bool = False) -> None:
+def plot_alignment_2d(result: sb.BiasFit, path: Path, by_affinity: bool = False) -> None:
     """2D: plano latente con z de cada medio y la dirección de cada a_j.
 
     Los medios van coloreados por la etiqueta externa o, con ``by_affinity``,
@@ -332,7 +332,7 @@ def plot_alignment_2d(result: sb.NeutralFit, path: Path, by_affinity: bool = Fal
     plt.close(fig)
 
 
-def plot_candidate_odds(result: sb.NeutralFit, path: Path) -> None:
+def plot_candidate_odds(result: sb.BiasFit, path: Path) -> None:
     """Contexto e^{2b_j} (izquierda) y carga evaluativa e^{t_j} (derecha), en el mismo orden (por a_1)."""
     order = result.a["dim_1"].sort_values().index
     fig, axes = plt.subplots(1, 2, figsize=(7.5 if len(order) > 3 else 7, 3), dpi=300)
@@ -362,7 +362,7 @@ def plot_candidate_odds(result: sb.NeutralFit, path: Path) -> None:
 # --- Tablas -------------------------------------------------------------------
 
 
-def outlet_table(result: sb.NeutralFit, tensor: sb.MentionTensor) -> pd.DataFrame:
+def outlet_table(result: sb.BiasFit, tensor: sb.MentionTensor) -> pd.DataFrame:
     counts = tensor.counts
     labels = {**{o: "Supportive of the government" for o in GOVERNMENT}, **{o: "Critical of the government" for o in OPPOSITION}}
     d = result.n_dimensions
@@ -377,7 +377,7 @@ def outlet_table(result: sb.NeutralFit, tensor: sb.MentionTensor) -> pd.DataFram
     return table.sort_values("z_1")
 
 
-def subject_table(result: sb.NeutralFit, tensor: sb.MentionTensor) -> pd.DataFrame:
+def subject_table(result: sb.BiasFit, tensor: sb.MentionTensor) -> pd.DataFrame:
     counts = tensor.counts
     d = result.n_dimensions
     table = pd.DataFrame({f"a_{k + 1}": result.a[f"dim_{k + 1}"] for k in range(d)})

@@ -45,7 +45,7 @@ PARAMETERS = {"z": "steelblue", "v": "seagreen", "u": "darkorange"}
 LEGEND = {"z": r"Ideological position ($z_i$)", "v": r"Tone ($e^{2v_i}$)", "u": r"Valence propensity ($e^{u_i}$)"}
 
 
-def outlet_parameters(result: sb.NeutralFit) -> pd.DataFrame:
+def outlet_parameters(result: sb.BiasFit) -> pd.DataFrame:
     return pd.DataFrame({"z": result.z["dim_1"], "v": result.v, "u": result.u})
 
 

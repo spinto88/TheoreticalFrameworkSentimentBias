@@ -63,7 +63,7 @@ from arg_sankey import NODE_WIDTH, ORDER, STAGES, band, node_positions
 OUTDIR = OUTPUT / "support"
 
 
-def shares(result: sb.NeutralFit) -> pd.DataFrame:
+def shares(result: sb.BiasFit) -> pd.DataFrame:
     """s_ij = e^{2 q_ij} / sum_k e^{2 q_ik} de un ajuste, medios x candidatos."""
     q = result.log_odds()
     return pd.DataFrame(softmax(2 * q.to_numpy(), axis=1), index=q.index, columns=q.columns)

@@ -49,7 +49,7 @@ In the code `ξ` is spelled `xi`; every other name is the paper's.
 
 ### Estimation
 
-`fit_neutral` maximises a **penalised log-likelihood**: a Gaussian prior of standard deviation 1 (an L2 penalty) on every parameter except `ξ0`, using SciPy's **L-BFGS-B** with an analytical gradient and box constraints `[-5, 5]`.  The two parts share no parameters, so they are maximised separately:
+`fit` maximises a **penalised log-likelihood**: a Gaussian prior of standard deviation 1 (an L2 penalty) on every parameter except `ξ0`, using SciPy's **L-BFGS-B** with an analytical gradient and box constraints `[-5, 5]`.  The two parts share no parameters, so they are maximised separately:
 
 - **Sign part** (`z`, `a`, `b`, `v`) — non-convex, so the solver can settle into different local minima depending on its initialisation.  `n_restarts` runs several independent restarts and keeps the best; `fit.losses` reports every restart's final loss, which tells you whether they agreed.
 - **Evaluative part** (`ξ0`, `u`, `t`) — concave, so one run suffices.
@@ -58,9 +58,11 @@ In the code `ξ` is spelled `xi`; every other name is the paper's.
 
 With `k <= D + 1` subjects the sign part is saturated — as many parameters as cells — so the tone `v` cannot be told apart from the rest; pass `outlet_tone=False` to drop it.
 
+`neutral=False` ignores the neutral mentions: only the sign part is fitted, and `xi0`, `u` and `t` come back as `None`.  Since the two parts share no parameters, `z`, `a`, `b` and `v` are the same as in the full fit; only the likelihood, the BIC and the evaluative quantities change.
+
 ### What the model does and does not pin down
 
-`q` and `ξ` are what the data determine.  How they split into parameters is fixed by conventions, which `fit_neutral` applies after optimising — picking one representative of each equivalence class while leaving every `q_ij` and `ξ_ij` untouched.
+`q` and `ξ` are what the data determine.  How they split into parameters is fixed by conventions, which `fit` applies after optimising — picking one representative of each equivalence class while leaving every `q_ij` and `ξ_ij` untouched.
 
 For `z`, `a` and `b` the likelihood is invariant under the whole affine group
 
@@ -105,15 +107,9 @@ What **is** identified in `D > 1`: the eigenvalues of `zᵀz`, the subspace `z` 
 
 `log_likelihood` depends on the parameters only through `q` and `ξ`, so canonicalizing, rotating or reflecting leaves it unchanged. It is the number to quote alongside published parameters.
 
-### The original model
+### Why two parts
 
-The package also keeps the earlier, simpler model as `fit` / `simulate` (returning a `BiasFit`): a single three-category multinomial with
-
-```
-P(negative) ∝ exp(−q_ij)      P(neutral) ∝ 1      P(positive) ∝ exp(q_ij)      q_ij = z[i] · a[j] + b[j]
-```
-
-It is the special case `v = 0`, `ξ_ij = log(2 cosh q_ij)`, and it caps the neutral share at `1 / (e^q + 1 + e^-q) ≤ 1/3`.  An outlet that writes descriptively then has a small net sentiment, so its `q` — and hence its `z` — is pulled towards zero even when its positive/negative ratio is lopsided: `z` mixes *how biased* an outlet is with *how opinionated* its style is.  On synthetic data with 64% neutral mentions (30 outlets, 5 subjects, ~150 mentions per cell), `fit_neutral` without tone recovered `z` with correlation 0.993 against the truth; `fit` on the same counts reached 0.848, and its log-likelihood was lower by ~7360.  Both log-likelihoods omit the same multinomial coefficient, so the two models can be compared on the same data.  Its gauge is the same as the sign part's, minus the tone conventions.
+A single three-category multinomial, `P(c) ∝ exp(q c)` with `c = −1, 0, +1`, is the special case `v = 0`, `ξ_ij = log(2 cosh q_ij)`.  It caps the neutral share at `1 / (e^q + 1 + e^-q) ≤ 1/3`, and an outlet that writes descriptively has a small net sentiment, so its `q` — and hence its `z` — is pulled towards zero even when its positive/negative ratio is lopsided: `z` mixes *how biased* an outlet is with *how opinionated* its style is.  On synthetic data with 64% neutral mentions (30 outlets, 5 subjects, ~150 mentions per cell), the two-part model without tone recovered `z` with correlation 0.993 against the truth; the single multinomial reached 0.848, and its log-likelihood was lower by ~7360.
 
 ---
 
@@ -155,7 +151,7 @@ The JSON equivalent wraps the same records in a `data` key (a bare list of recor
 
 ### Wide layout
 
-One row per (outlet, subject) pair — the tensor with its last axis unrolled.  Accepted by `fit_neutral` and produced by `tensor.to_frame("wide")`.
+One row per (outlet, subject) pair — the tensor with its last axis unrolled.  Accepted by `fit` and produced by `tensor.to_frame("wide")`.
 
 ```
 outlet,subject,negative,neutral,positive
@@ -193,7 +189,7 @@ Now use it from any notebook or script, with no `sys.path` juggling:
 ```python
 import sentiment_bias as sb
 
-fit = sb.fit_neutral(sb.read_csv("mentions.csv"))
+fit = sb.fit(sb.read_csv("mentions.csv"))
 ```
 
 If your notebook runs on a different kernel than this virtual environment, register it once:
@@ -226,7 +222,7 @@ can be deleted.
 import sentiment_bias as sb
 
 tensor = sb.read_json("data/DataSample/input.json")   # or read_csv(...), or a DataFrame
-fit = sb.fit_neutral(tensor, n_dimensions=1, n_restarts=10, seed=0)
+fit = sb.fit(tensor, n_dimensions=1, n_restarts=10, seed=0)
 
 fit.outlets             # z, v and u, one row per outlet
 fit.subjects            # a, b and t, one row per subject
@@ -237,7 +233,7 @@ fit.log_likelihood, fit.bic
 print(fit.summary())
 ```
 
-`fit_neutral` accepts anything `to_tensor` understands: a `MentionTensor`, a wide or long DataFrame, a raw `(m, k, 3)` array, or a list of mention records.  `sign_reference_outlet` names the outlet whose `z` (first dimension) is made positive.
+`fit` accepts anything `to_tensor` understands: a `MentionTensor`, a wide or long DataFrame, a raw `(m, k, 3)` array, or a list of mention records.  `sign_reference_outlet` names the outlet whose `z` (first dimension) is made positive.
 
 ## Generating synthetic data
 
@@ -256,13 +252,13 @@ v = rng.permutation(np.linspace(-0.5, 0.5, m))
 u = np.linspace(-1, 1, m)
 t = np.linspace(-0.5, 0.5, k)
 
-tensor = sb.simulate_neutral(z, a, b, -0.5, u, t, v=v, n_mentions="poisson", mean_mentions=150, seed=1)
-fit = sb.fit_neutral(tensor, n_restarts=5, seed=1)
+tensor = sb.simulate(z, a, b, -0.5, u, t, v=v, n_mentions="poisson", mean_mentions=150, seed=1)
+fit = sb.fit(tensor, n_restarts=5, seed=1)
 
 abs(spearmanr(z, fit.z["dim_1"]).statistic)    # ≈ 0.996
 ```
 
-The fourth argument of `simulate_neutral` is `ξ0`; leave out `v` to simulate without tone.  `n_mentions` takes three forms:
+The fourth argument of `simulate` is `ξ0`; leave out `v` to simulate without tone.  `n_mentions` takes three forms:
 
 | Value | Meaning |
 |---|---|
@@ -311,16 +307,14 @@ Dispersion is the one thing this gauge cannot carry: `sum(z²) = 1` by construct
 
 | Name | Purpose |
 |---|---|
-| `fit_neutral` | Estimate the model of the paper |
-| `simulate_neutral` | Draw synthetic counts from the model of the paper |
+| `fit` | Estimate the model from mention counts |
+| `simulate` | Draw synthetic counts from known parameters |
 | `thin` | Subsample counts |
-| `NeutralFit` | Fitted parameters and diagnostics |
-| `fit`, `simulate`, `BiasFit` | The same for [the original model](#the-original-model) |
+| `BiasFit` | Fitted parameters and diagnostics |
 | `MentionTensor` | The `(m, k, 3)` count container |
 | `to_tensor`, `from_wide`, `from_long`, `from_records`, `from_array` | Build a tensor from any input shape |
 | `read_csv`, `read_json` | Load counts from disk |
-| `model_neutral` | Likelihoods, gradients and canonicalization of the two parts of the model |
-| `model` | The same for the original model, plus the gauge shared by both |
+| `model` | Likelihoods, gradients and canonicalization of the two parts of the model |
 
 ---
 
@@ -381,7 +375,7 @@ pytest
 pytest -m "not slow"              # skip the end-to-end recovery tests
 ```
 
-Tests that exercise `fit` and `fit_neutral` mock the solver rather than optimising, so the suite stays fast and deterministic.  The end-to-end recovery tests that do run the optimiser are marked `slow`.
+Tests that exercise `fit` mock the solver rather than optimising, so the suite stays fast and deterministic.  The end-to-end recovery tests that do run the optimiser are marked `slow`.
 
 ## Project structure
 
@@ -393,12 +387,11 @@ Tests that exercise `fit` and `fit_neutral` mock the solver rather than optimisi
 │   ├── DataUS/                   # United States, 2016–2024
 │   └── DataArg/                  # Argentina, 2023
 ├── src/sentiment_bias/
-│   ├── model_neutral.py          # model of the paper: sign and evaluative parts
-│   ├── model.py                  # original model; BIC and the shared canonicalization
+│   ├── model.py                  # likelihoods, gradients, BIC, canonicalization
 │   ├── data.py                   # MentionTensor, conversions, loaders
-│   ├── results.py                # BiasFit, NeutralFit
-│   ├── estimate.py               # fit_neutral(), fit()
-│   └── simulate.py               # simulate_neutral(), simulate(), thin()
+│   ├── results.py                # BiasFit
+│   ├── estimate.py               # fit()
+│   └── simulate.py               # simulate(), thin()
 ├── script/                       # reproduces the figures of the paper
 └── tests/
 ```

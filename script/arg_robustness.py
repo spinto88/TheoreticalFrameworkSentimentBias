@@ -37,7 +37,7 @@ from arg_analysis import DATA, LABELS, affinity, case_dir, fit
 OUTDIR = case_dir("generales", 2)
 
 
-def assignment(result: sb.NeutralFit) -> np.ndarray:
+def assignment(result: sb.BiasFit) -> np.ndarray:
     """Candidato que cada medio favorece más que el medio promedio, más allá de su tono."""
     return affinity(result).idxmax(axis=1).to_numpy()
 

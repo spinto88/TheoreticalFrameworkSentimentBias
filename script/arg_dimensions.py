@@ -56,8 +56,8 @@ def free_parameters(m: int, k: int, d: int, tone: bool) -> int:
     return min(raw - gauge, m * k)
 
 
-def fit(tensor: sb.MentionTensor, d: int, tone: bool, restarts: int, seed: int) -> sb.NeutralFit:
-    return sb.fit_neutral(
+def fit(tensor: sb.MentionTensor, d: int, tone: bool, restarts: int, seed: int) -> sb.BiasFit:
+    return sb.fit(
         tensor, n_dimensions=d, n_restarts=restarts, sign_reference_outlet=SIGN_REFERENCE,
         sign_reference_positive=False, tol=TOL, seed=seed, outlet_tone=tone,
     )

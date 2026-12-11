@@ -2,7 +2,7 @@
 
 Reajusta el modelo del paper (1D, neutros, tono por medio) cambiando el
 desvío σ del prior de todos los parámetros salvo ξ0 (``prior_scale`` de
-``fit_neutral``): σ = 0.5, 1, 2, 5 y un prior plano (sin penalización,
+``sb.fit``): σ = 0.5, 1, 2, 5 y un prior plano (sin penalización,
 acotado solo por las cajas [-5, 5]). Para cada σ compara con el ajuste del
 paper (σ = 1):
 
@@ -48,18 +48,18 @@ PARAMETERS = {"z": "steelblue", "v": "seagreen", "u": "darkorange"}
 LEGEND = {"z": r"Ideological position ($z_i$)", "v": r"Tone ($e^{2v_i}$)", "u": r"Valence propensity ($e^{u_i}$)"}
 
 
-def fit(tensor: sb.MentionTensor, prior_scale: float | None, restarts: int, seed: int) -> sb.NeutralFit:
-    return sb.fit_neutral(
+def fit(tensor: sb.MentionTensor, prior_scale: float | None, restarts: int, seed: int) -> sb.BiasFit:
+    return sb.fit(
         tensor, n_dimensions=1, n_restarts=restarts, sign_reference_outlet=SIGN_REFERENCE,
         tol=TOL, seed=seed, outlet_tone=True, prior_scale=prior_scale,
     )
 
 
-def outlet_parameters(result: sb.NeutralFit) -> pd.DataFrame:
+def outlet_parameters(result: sb.BiasFit) -> pd.DataFrame:
     return pd.DataFrame({"z": result.z["dim_1"], "v": result.v, "u": result.u})
 
 
-def evaluative_logits(result: sb.NeutralFit) -> np.ndarray:
+def evaluative_logits(result: sb.BiasFit) -> np.ndarray:
     return result.xi0 + result.u.to_numpy()[:, None] + result.t.to_numpy()[None, :]
 
 

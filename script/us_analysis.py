@@ -1,6 +1,6 @@
 """EE.UU. 2016, 2020 y 2024 con el modelo definitivo del paper.
 
-Modelo (1D), con ``sb.fit_neutral(..., outlet_tone=True)``:
+Modelo (1D), con ``sb.fit(..., outlet_tone=True)``:
 
     signo        q_ij   = a_j z_i + b_j + v_i     P(+ | evaluativa) = expit(2 q_ij)
     evaluativo   xi_ij  = xi0 + u_i + t_j         P(evaluativa)     = expit(xi_ij)
@@ -97,15 +97,15 @@ CANDIDATE_NAMES = {"Kamala": "Harris"}  # en los datos, Kamala Harris figura com
 PARTY_COLORS = {**{c: "red" for c in REPUBLICANS}, **{c: "blue" for c in DEMOCRATS}}
 
 
-def fit(tensor: sb.MentionTensor, restarts: int, seed: int, outlet_tone: bool = True) -> sb.NeutralFit:
+def fit(tensor: sb.MentionTensor, restarts: int, seed: int, outlet_tone: bool = True) -> sb.BiasFit:
     """El modelo del paper: 1D, neutros, tono por medio, Breitbart con z > 0."""
-    return sb.fit_neutral(
+    return sb.fit(
         tensor, n_dimensions=1, n_restarts=restarts, sign_reference_outlet=SIGN_REFERENCE,
         tol=TOL, seed=seed, outlet_tone=outlet_tone,
     )
 
 
-def check_conventions(result: sb.NeutralFit) -> None:
+def check_conventions(result: sb.BiasFit) -> None:
     """Falla con AssertionError si el ajuste no respeta las convenciones del paper."""
     z, a, b, v = result.z["dim_1"], result.a["dim_1"], result.b, result.v
     q = result.log_odds()
@@ -127,7 +127,7 @@ def check_conventions(result: sb.NeutralFit) -> None:
           f" z[{SIGN_REFERENCE}] > 0, a(R) > 0 > a(D)")
 
 
-def initialization_check(tensor, reference: sb.NeutralFit, n_inits: int) -> tuple[float, float]:
+def initialization_check(tensor, reference: sb.BiasFit, n_inits: int) -> tuple[float, float]:
     """Máxima diferencia en z y q entre ``n_inits`` ajustes de un restart y la referencia."""
     fits = [fit(tensor, restarts=1, seed=1000 + s) for s in range(n_inits)]
     dz = max(np.abs(f.z.to_numpy() - reference.z.to_numpy()).max() for f in fits)
@@ -195,7 +195,7 @@ def set_odds_label(ax, label: str) -> None:
         ax.set_ylabel(label, size=11)
 
 
-def plot_tone(result: sb.NeutralFit, path: Path) -> None:
+def plot_tone(result: sb.BiasFit, path: Path) -> None:
     """e^{2v_i}: cuántas veces más (o menos) positivas que negativas que el medio promedio."""
     fig, ax = plt.subplots(figsize=(8, 3.5), dpi=300)
     odds_bars(ax, result.v, r"$e^{2v_i}$", plt.cm.RdYlGn, 9 if len(result.v) > 30 else 10, factor=2)
@@ -204,7 +204,7 @@ def plot_tone(result: sb.NeutralFit, path: Path) -> None:
     plt.close(fig)
 
 
-def plot_neutral(result: sb.NeutralFit, path: Path) -> None:
+def plot_neutral(result: sb.BiasFit, path: Path) -> None:
     """e^{u_i} de cada medio (izquierda) y e^{t_j} de cada candidato (derecha), en una fila."""
     fig, (left, right) = plt.subplots(
         1, 2, figsize=(7, 2.8), dpi=300, gridspec_kw={"width_ratios": [len(result.u), 3 * len(result.t)]},
@@ -216,7 +216,7 @@ def plot_neutral(result: sb.NeutralFit, path: Path) -> None:
     plt.close(fig)
 
 
-def plot_factual(result: sb.NeutralFit, raw: pd.DataFrame, path: Path) -> tuple[float, int]:
+def plot_factual(result: sb.BiasFit, raw: pd.DataFrame, path: Path) -> tuple[float, int]:
     """e^{u_i} contra la confiabilidad MB/FC (0 = muy confiable, 10 = nada). Devuelve Spearman y n."""
     fig, ax = plt.subplots(figsize=(5, 3.2), dpi=300)
     rho, n = scatter_mbfc(ax, result.u, raw, "factual_value", r"Odds valenced/neutral ($e^{u_i}$)",
@@ -276,7 +276,7 @@ def tag(ax, letter: str) -> None:
     ax.text(-0.02, 1.04, f"({letter})", transform=ax.transAxes, size=11, fontweight="bold", ha="right")
 
 
-def plot_evaluative_composite(result: sb.NeutralFit, raw: pd.DataFrame, year: int, path: Path) -> None:
+def plot_evaluative_composite(result: sb.BiasFit, raw: pd.DataFrame, year: int, path: Path) -> None:
     """Bloque de signo: z y e^{2v} por medio (filas de barras), a y e^{2b} por candidato abajo."""
     m = len(result.z)
     label_size = 7 if m > 30 else 8
@@ -303,7 +303,7 @@ def plot_evaluative_composite(result: sb.NeutralFit, raw: pd.DataFrame, year: in
     plt.close(fig)
 
 
-def plot_context(ax, result: sb.NeutralFit) -> None:
+def plot_context(ax, result: sb.BiasFit) -> None:
     """e^{2b_j}: odds positiva/negativa del medio promedio con cada candidato, en barras desde 1."""
     b = result.b[result.a["dim_1"].sort_values().index]
     odds = np.exp(2 * b.to_numpy())
@@ -319,7 +319,7 @@ def plot_context(ax, result: sb.NeutralFit) -> None:
     ax.grid(True, axis="y", alpha=0.2)
 
 
-def plot_neutral_composite(result: sb.NeutralFit, raw: pd.DataFrame, year: int, path: Path) -> None:
+def plot_neutral_composite(result: sb.BiasFit, raw: pd.DataFrame, year: int, path: Path) -> None:
     """Bloque evaluativo en una fila: e^{u} por medio (izquierda) y e^{t} por candidato (derecha)."""
     m = len(result.u)
     # Ejes ubicados en pulgadas: t es un cuadrado de lado `side` y u tiene la
@@ -343,7 +343,7 @@ def plot_neutral_composite(result: sb.NeutralFit, raw: pd.DataFrame, year: int, 
     plt.close(fig)
 
 
-def plot_validation(result: sb.NeutralFit, raw: pd.DataFrame, year: int, path: Path) -> float:
+def plot_validation(result: sb.BiasFit, raw: pd.DataFrame, year: int, path: Path) -> float:
     """Fig. 3, validación con MB/FC: z contra el sesgo y e^{u} contra la confiabilidad. Devuelve la Spearman de z."""
     fig, (left, right) = plt.subplots(1, 2, figsize=(9.0, 3.8), dpi=300)
     rho, _ = scatter_mbfc(left, result.z["dim_1"], raw, "bias_value",
@@ -356,7 +356,7 @@ def plot_validation(result: sb.NeutralFit, raw: pd.DataFrame, year: int, path: P
     return rho
 
 
-def validation_stats(result: sb.NeutralFit, plain: sb.NeutralFit, raw: pd.DataFrame) -> dict[str, float]:
+def validation_stats(result: sb.BiasFit, plain: sb.BiasFit, raw: pd.DataFrame) -> dict[str, float]:
     """Números de la validación con MB/FC que cita el texto, además de las Spearman de la Fig. 3.
 
     - z sin tono: Spearman con el sesgo del mismo modelo sin v_i;
@@ -387,7 +387,7 @@ def validation_stats(result: sb.NeutralFit, plain: sb.NeutralFit, raw: pd.DataFr
     return stats
 
 
-def outlets_to_label(result: sb.NeutralFit, tensor: sb.MentionTensor, per_side: int = LABELS_PER_SIDE) -> list[str]:
+def outlets_to_label(result: sb.BiasFit, tensor: sb.MentionTensor, per_side: int = LABELS_PER_SIDE) -> list[str]:
     """Medios a rotular en el plano (z, v): ``per_side`` con z < 0 y otros tantos con z > 0.
 
     En cada lado, primero los extremos (el z más extremo, el tono más alto y el
@@ -426,7 +426,7 @@ def separate_labels(fig, texts, step: float = 0.5, iterations: int = 400) -> Non
             break
 
 
-def plot_z_v(result: sb.NeutralFit, tensor: sb.MentionTensor, year: int, path: Path) -> None:
+def plot_z_v(result: sb.BiasFit, tensor: sb.MentionTensor, year: int, path: Path) -> None:
     """Medios en el plano (z, v): posición ideológica contra tono, coloreados por z."""
     z, v = result.z["dim_1"], result.v
     zmax = np.abs(z).max()
@@ -457,7 +457,7 @@ def plot_z_v(result: sb.NeutralFit, tensor: sb.MentionTensor, year: int, path: P
     plt.close(fig)
 
 
-def plot_figure2(result: sb.NeutralFit, path: Path) -> None:
+def plot_figure2(result: sb.BiasFit, path: Path) -> None:
     """Fig. 2, alineación ideológica: z por medio en barras y, en un inset, a por candidato.
 
     Con los medios ordenados por z, la esquina inferior derecha (debajo del
@@ -505,7 +505,7 @@ def plot_figure2(result: sb.NeutralFit, path: Path) -> None:
     plt.close(fig)
 
 
-def plot_a_b(result: sb.NeutralFit, year: int, path: Path) -> None:
+def plot_a_b(result: sb.BiasFit, year: int, path: Path) -> None:
     """Candidatos en el plano (a, e^{2b}): posición contra contexto, coloreados por partido."""
     a, b = result.a["dim_1"], np.exp(2 * result.b)
     fig, ax = plt.subplots(figsize=(4.2, 3.6), dpi=300)
@@ -529,7 +529,7 @@ def plot_a_b(result: sb.NeutralFit, year: int, path: Path) -> None:
     plt.close(fig)
 
 
-def plot_outlet_odds(result: sb.NeutralFit, path: Path) -> None:
+def plot_outlet_odds(result: sb.BiasFit, path: Path) -> None:
     """Fig. del SM, medios: tono e^{2v_i} (arriba) y propensión evaluativa e^{u_i} (abajo), cada uno ordenado."""
     m = len(result.z)
     fig, (top, bottom) = plt.subplots(2, 1, figsize=(8, 7.2), dpi=300)
@@ -542,7 +542,7 @@ def plot_outlet_odds(result: sb.NeutralFit, path: Path) -> None:
     plt.close(fig)
 
 
-def plot_subject_odds(result: sb.NeutralFit, path: Path) -> None:
+def plot_subject_odds(result: sb.BiasFit, path: Path) -> None:
     """Fig. del SM, candidatos: contexto e^{2b_j} (izquierda) y carga evaluativa e^{t_j} (derecha).
 
     Los candidatos van en el mismo orden en los dos paneles (por a_j), con el
@@ -590,7 +590,7 @@ def export_supplementary(year: int, outdir: Path) -> None:
         shutil.copy(outdir / source, SM_DIR / target)
 
 
-def outlet_table(result: sb.NeutralFit, tensor: sb.MentionTensor, raw: pd.DataFrame) -> pd.DataFrame:
+def outlet_table(result: sb.BiasFit, tensor: sb.MentionTensor, raw: pd.DataFrame) -> pd.DataFrame:
     counts = tensor.counts
     table = pd.DataFrame({
         "z": result.z["dim_1"],
@@ -605,7 +605,7 @@ def outlet_table(result: sb.NeutralFit, tensor: sb.MentionTensor, raw: pd.DataFr
     return table.join(labels).sort_values("z")
 
 
-def subject_table(result: sb.NeutralFit, tensor: sb.MentionTensor) -> pd.DataFrame:
+def subject_table(result: sb.BiasFit, tensor: sb.MentionTensor) -> pd.DataFrame:
     counts = tensor.counts
     return pd.DataFrame({
         "a": result.a["dim_1"],

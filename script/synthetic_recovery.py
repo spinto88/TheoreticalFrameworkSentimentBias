@@ -1,7 +1,7 @@
 """Figura A1 del Apéndice: recuperación con datos sintéticos, con el modelo definitivo.
 
-Simula conteos con ``sb.simulate_neutral`` a partir de parámetros conocidos,
-ajusta con ``sb.fit_neutral(..., outlet_tone=True)`` y compara lo verdadero
+Simula conteos con ``sb.simulate`` a partir de parámetros conocidos,
+ajusta con ``sb.fit(..., outlet_tone=True)`` y compara lo verdadero
 con lo estimado. Hay una mayoría de menciones neutras, como en los datos
 reales:
 
@@ -18,7 +18,7 @@ Con k = 3 y d = 1 el bloque de signo no está saturado (k > d + 1).
 q_ij y xi_ij no dependen de ninguna convención, así que se comparan
 directamente. a, v, u y t verdaderos ya suman cero, que es la convención del
 ajuste; z, a, b y v se llevan igualmente a esa convención con
-``sb.model_neutral.canonicalize_tone``.
+``sb.model.canonicalize_tone``.
 
 Guarda ``script/output/synthetic/FigureA1.pdf``: q_ij (izquierda) y xi_ij
 (derecha), verdaderos contra estimados.
@@ -91,12 +91,12 @@ def main() -> None:
     u_true = np.linspace(*U_RANGE, M)
     t_true = np.linspace(*T_RANGE, K)
     q_true = np.outer(z_true, a_true) + b_true + v_true[:, None]
-    xi_true = sb.model_neutral.evaluative_logit(XI0, u_true, t_true)
+    xi_true = sb.model.evaluative_logit(XI0, u_true, t_true)
 
-    tensor = sb.simulate_neutral(z_true, a_true, b_true, XI0, u_true, t_true, v=v_true,
+    tensor = sb.simulate(z_true, a_true, b_true, XI0, u_true, t_true, v=v_true,
                                  n_mentions="poisson", mean_mentions=MEAN_MENTIONS, seed=rng)
     reference = int(np.argmax(z_true))
-    result = sb.fit_neutral(tensor, n_dimensions=1, n_restarts=args.restarts, bounds=BOUNDS,
+    result = sb.fit(tensor, n_dimensions=1, n_restarts=args.restarts, bounds=BOUNDS,
                             sign_reference_outlet=tensor.outlets[reference], tol=TOL, seed=args.seed,
                             outlet_tone=True)
 
@@ -116,7 +116,7 @@ def main() -> None:
           f" rango de pérdidas del bloque de signo {np.ptp(result.losses):.1e},"
           f" {'convergió' if result.converged else 'NO CONVERGIÓ'}")
 
-    z_c, a_c, b_c, v_c = sb.model_neutral.canonicalize_tone(
+    z_c, a_c, b_c, v_c = sb.model.canonicalize_tone(
         z_true[:, None], a_true[:, None], b_true, v_true, sign_reference_idx=reference)
     assert np.allclose(z_c @ a_c.T + b_c + v_c[:, None], q_true), "canonicalize_tone cambió q"
     assert np.isclose(u_true.sum(), 0) and np.isclose(t_true.sum(), 0), "u, t verdaderos fuera del gauge"

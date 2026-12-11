@@ -1,9 +1,8 @@
 """
 The generative direction: draw synthetic mention counts from known parameters.
 
-This is the other half of the validation loop — simulate with a known
-``(z, a, b)``, fit, and check how well the parameters are recovered — and it
-is what the model-consistency experiments rest on.
+This is the other half of the validation loop — simulate with known
+parameters, fit, and check how well they are recovered.
 """
 
 from dataclasses import replace
@@ -12,62 +11,13 @@ from typing import Literal, Sequence
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from sentiment_bias import model, model_neutral
+from sentiment_bias import model
 from sentiment_bias.data import MentionTensor, from_array
 
-__all__ = ["simulate", "simulate_neutral", "thin"]
+__all__ = ["simulate", "thin"]
 
 
 def simulate(
-    z: ArrayLike,
-    a: ArrayLike,
-    b: ArrayLike,
-    *,
-    n_mentions: int | ArrayLike | Literal["poisson"] = 100,
-    mean_mentions: float | None = None,
-    outlets: Sequence[str] | None = None,
-    subjects: Sequence[str] | None = None,
-    seed: int | np.random.Generator | None = None,
-) -> MentionTensor:
-    """Draw synthetic mention counts from known model parameters.
-
-    For every (outlet, subject) pair the log-odds ``q_ij = dot(z_i, a_j) +
-    b_j`` fixes a three-category multinomial, from which ``N_ij`` mentions are
-    drawn.
-
-    Args:
-        z: Outlet bias, shape ``(m,)`` or ``(m, D)``; 1-D input means ``D=1``.
-        a: Subject discrimination, shape ``(k,)`` or ``(k, D)``.
-        b: Subject baseline sentiment, shape ``(k,)``.
-        n_mentions: How many mentions to draw per pair. An ``int`` uses the
-            same count everywhere; ``"poisson"`` draws
-            ``N_ij ~ Poisson(mean_mentions)`` independently per pair; an
-            ``(m, k)`` array gives the count for each pair explicitly.
-        mean_mentions: The Poisson mean; required by — and only valid with —
-            ``n_mentions="poisson"``.
-        outlets: Outlet names; defaults to ``outlet_00``, ``outlet_01``, …
-        subjects: Subject names; defaults to ``subject_00``, ``subject_01``, …
-        seed: Seed or generator, making the draw reproducible.
-
-    Returns:
-        A :class:`~sentiment_bias.data.MentionTensor` of the sampled counts.
-    """
-    z_array, a_array, b_array = _coerce_sign_parameters(z, a, b)
-
-    m, k = z_array.shape[0], a_array.shape[0]
-    rng = np.random.default_rng(seed)
-    sizes = _resolve_sizes(n_mentions, mean_mentions, m, k, rng)
-    q = model.log_odds(z_array, a_array, b_array)
-
-    counts = np.empty((m, k, 3), dtype=np.int64)
-    for i in range(m):
-        for j in range(k):
-            counts[i, j] = _sample_counts(float(q[i, j]), int(sizes[i, j]), rng)
-
-    return from_array(counts, outlets=outlets, subjects=subjects)
-
-
-def simulate_neutral(
     z: ArrayLike,
     a: ArrayLike,
     b: ArrayLike,
@@ -82,28 +32,33 @@ def simulate_neutral(
     subjects: Sequence[str] | None = None,
     seed: int | np.random.Generator | None = None,
 ) -> MentionTensor:
-    """Draw synthetic mention counts from the neutral-aware model.
+    """Draw synthetic mention counts from the model of the paper.
 
     For every (outlet, subject) pair, ``N_ij`` mentions are split in two
-    stages (see :mod:`sentiment_bias.model_neutral`)::
+    stages (see :mod:`sentiment_bias.model`)::
 
         n_eval ~ Bin(N_ij,   expit(xi0 + u[i] + t[j]))
         n_pos  ~ Bin(n_eval, expit(2 * q_ij)),   q_ij = dot(z[i], a[j]) + b[j] (+ v[i])
 
-    with ``n_neu = N_ij - n_eval`` and ``n_neg = n_eval - n_pos``. Unlike
-    :func:`simulate`, the neutral share is free: it is not capped at 1/3.
+    with ``n_neu = N_ij - n_eval`` and ``n_neg = n_eval - n_pos``.
 
     Args:
-        z: Outlet bias, shape ``(m,)`` or ``(m, D)``; 1-D input means ``D=1``.
-        a: Subject discrimination, shape ``(k,)`` or ``(k, D)``.
-        b: Subject baseline sentiment, shape ``(k,)``.
-        xi0: Global evaluative logit.
-        u: Outlet evaluative propensity, shape ``(m,)``. Higher means fewer
-            neutral mentions.
-        t: Subject evaluative charge, shape ``(k,)``.
-        v: Optional outlet tone, shape ``(m,)``, added to ``q_ij``.
-        n_mentions: As in :func:`simulate`.
-        mean_mentions: As in :func:`simulate`.
+        z: Ideological positions of the outlets, shape ``(m,)`` or ``(m, D)``;
+            1-D input means ``D=1``.
+        a: Ideological positions of the subjects, shape ``(k,)`` or ``(k, D)``.
+        b: Context of each subject, shape ``(k,)``.
+        xi0: Global logit of the evaluative share.
+        u: Valence propensity of each outlet, shape ``(m,)``. Higher means
+            fewer neutral mentions.
+        t: Valence each subject draws, shape ``(k,)``.
+        v: Tone of each outlet, shape ``(m,)``, added to ``q_ij``; None
+            simulates without tone.
+        n_mentions: How many mentions to draw per pair. An ``int`` uses the
+            same count everywhere; ``"poisson"`` draws
+            ``N_ij ~ Poisson(mean_mentions)`` independently per pair; an
+            ``(m, k)`` array gives the count for each pair explicitly.
+        mean_mentions: The Poisson mean; required by — and only valid with —
+            ``n_mentions="poisson"``.
         outlets: Outlet names; defaults to ``outlet_00``, ``outlet_01``, …
         subjects: Subject names; defaults to ``subject_00``, ``subject_01``, …
         seed: Seed or generator, making the draw reproducible.
@@ -125,8 +80,8 @@ def simulate_neutral(
 
     rng = np.random.default_rng(seed)
     sizes = _resolve_sizes(n_mentions, mean_mentions, m, k, rng)
-    q = model_neutral.sign_log_odds(z_array, a_array, b_array, v_array)
-    xi = model_neutral.evaluative_logit(float(xi0), u_array, t_array)
+    q = model.log_odds(z_array, a_array, b_array, v_array)
+    xi = model.evaluative_logit(float(xi0), u_array, t_array)
 
     n_eval = rng.binomial(sizes, 1.0 / (1.0 + np.exp(-xi)))
     n_pos = rng.binomial(n_eval, 1.0 / (1.0 + np.exp(-2.0 * q)))
@@ -183,20 +138,6 @@ def _resolve_sizes(
     if sizes.shape != (m, k):
         raise ValueError(f"n_mentions array must have shape ({m}, {k}), got {sizes.shape}")
     return sizes
-
-
-def _sample_counts(q: float, n: int, rng: np.random.Generator) -> NDArray[np.int64]:
-    """Draw one ``(3,)`` count vector for a pair with log-odds ``q``.
-
-    The category probabilities follow the three-category model::
-
-        P(negative) = exp(-q) / Z
-        P(neutral)  = 1       / Z
-        P(positive) = exp( q) / Z
-        Z           = exp(-q) + 1 + exp(q)
-    """
-    weights = np.array([np.exp(-q), 1.0, np.exp(q)])
-    return rng.multinomial(n, weights / weights.sum())
 
 
 def thin(
