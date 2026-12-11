@@ -330,14 +330,28 @@ and read the data in `data/`:
 
 | Folder | Content |
 |---|---|
-| `data/DataUS/data<year>.csv` | United States, 2016, 2020 and 2024: mentions of the two main candidates per Facebook page |
+| `data/DataUS/mentions<year>.csv` | United States, 2016, 2020 and 2024: mentions of the presidential and vice-presidential candidates per Facebook page, one row per (outlet, candidate) pair |
+| `data/DataUS/data<year>.csv` | the original US files: the same counts, one row per outlet, plus the Media Bias / Fact Check rating of each outlet |
 | `data/DataArg/*.json` | Argentina, 2023: primaries (`primary.json`), general election (`general.json`) and runoff (`runoff.json`) |
 | `data/DataSample/input.json` | a small example in the long JSON layout |
+
+Every mention file loads directly into the package:
+
+```python
+import sentiment_bias as sb
+
+tensor = sb.read_csv("data/DataUS/mentions2024.csv")   # columns outlet, subject, negative, neutral, positive
+tensor = sb.read_json("data/DataArg/general.json")     # long layout, one record per sentiment
+result = sb.fit(tensor)
+```
+
+`mentions<year>.csv` is derived from `data<year>.csv` by `script/us_mentions.py`, which leaves the originals untouched.
 
 Run them from the repository root.  Every output goes to `script/output/` (not versioned):
 
 | Script | What it produces |
 |---|---|
+| `us_mentions.py` | United States: regenerates `data/DataUS/mentions<year>.csv` from the original files |
 | `us_analysis.py` | United States: fitted parameters, Figs. 2–3 and the outlet, candidate, alignment and validation figures of the SM |
 | `us_robustness.py` | United States: robustness to subsampling (SM) |
 | `us_prior_sensitivity.py` | United States: sensitivity to the width of the Gaussian prior (SM) |

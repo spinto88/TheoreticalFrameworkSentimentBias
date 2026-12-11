@@ -69,7 +69,7 @@ It is unit **norm**, not unit variance (`var(z) == 1/m`; with zero mean the two 
 
 ### Scripts (`script/`)
 
-One script per analysis of the paper; they import the installed package, read `data/DataUS/*.csv` and `data/DataArg/*.json`, and write to `script/output/`. `us_common.py` (US data and constants) and `arg_analysis.py` hold shared helpers that the other scripts import. `export_png.py` / `export_html.py` need `pdftoppm` and `pandoc`.
+One script per analysis of the paper; they import the installed package, read `data/DataUS/mentions<year>.csv` (counts, read with `sb.read_csv`; derived by `us_mentions.py` from the original `data<year>.csv`, which still holds the MB/FC labels) and `data/DataArg/*.json`, and write to `script/output/`. `us_common.py` (US data and constants) and `arg_analysis.py` hold shared helpers that the other scripts import. `export_png.py` / `export_html.py` need `pdftoppm` and `pandoc`.
 
 ## Testing conventions
 

@@ -1,8 +1,10 @@
 """Data and constants shared by the US scripts (2016, 2020, 2024).
 
-Reads ``data/DataUS/data<year>.csv``: one row per outlet, with columns
-``<candidate>_<sentiment>`` plus the Media Bias / Fact Check rating. The
-sign reference outlet (Breitbart, present in all three years) gets z > 0, so
+Reads the mention counts from ``data/DataUS/mentions<year>.csv`` (one row
+per outlet-candidate pair, read directly by ``sb.read_csv``) and the Media
+Bias / Fact Check rating from ``data/DataUS/data<year>.csv`` (one row per
+outlet; the original files, from which ``us_mentions.py`` derives the
+former). The sign reference outlet (Breitbart, present in all three years) gets z > 0, so
 that Republican candidates have a > 0 and Democratic candidates a < 0.
 """
 
@@ -40,10 +42,7 @@ COLORS = {
 
 def load(year: int) -> tuple[sb.MentionTensor, pd.DataFrame]:
     """Mention tensor and MB/FC table (indexed by outlet) for one year."""
+    tensor = sb.read_csv(DATA_DIR / f"mentions{year}.csv")
     df = pd.read_csv(DATA_DIR / f"data{year}.csv").rename(columns={"page_name": "outlet"})
-    count_columns = [c for c in df.columns if c.rsplit("_", 1)[-1] in SENTIMENTS]
-    long = df.melt(id_vars="outlet", value_vars=count_columns, value_name="amount_of_mentions")
-    long[["subject", "mention_type"]] = long["variable"].str.rsplit("_", n=1, expand=True)
-    tensor = sb.to_tensor(long[["outlet", "subject", "mention_type", "amount_of_mentions"]])
     mbfc = df.set_index("outlet")[["media_bias", "bias_value"]]
     return tensor, mbfc
