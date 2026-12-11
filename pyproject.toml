@@ -26,5 +26,5 @@ packages = ["src/sentiment_bias"]
 testpaths = ["tests"]
 addopts = "--import-mode=importlib"
 markers = [
-    "slow: corre el optimizador de verdad en vez de mockearlo",
+    "slow: runs the real optimiser instead of mocking it",
 ]

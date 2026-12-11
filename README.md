@@ -331,7 +331,7 @@ and read the data in `data/`:
 | Folder | Content |
 |---|---|
 | `data/DataUS/data<year>.csv` | United States, 2016, 2020 and 2024: mentions of the two main candidates per Facebook page |
-| `data/DataArg/*.json` | Argentina, 2023: primaries (`paso`), general election (`generales`) and run-off (`ballotage`) |
+| `data/DataArg/*.json` | Argentina, 2023: primaries (`primary.json`), general election (`general.json`) and runoff (`runoff.json`) |
 | `data/DataSample/input.json` | a small example in the long JSON layout |
 
 Run them from the repository root.  Every output goes to `script/output/` (not versioned):

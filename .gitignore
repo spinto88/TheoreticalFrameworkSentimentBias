@@ -6,18 +6,18 @@ build/
 dist/
 .pytest_cache/
 
-# Entornos virtuales
+# Virtual environments
 env/
 .venv/
 venv/
 
-# Salidas de los scripts (se regeneran)
+# Script outputs (regenerated)
 script/output/
 
 # Notebooks
 .ipynb_checkpoints/
 
-# Locks de ofimática
+# Office lock files
 .~lock.*#
 
 # Claude Code

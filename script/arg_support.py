@@ -1,45 +1,47 @@
-"""Argentina 2023: distribución del apoyo mediático entre candidatos y su transferencia entre rondas.
+"""Argentina 2023: distribution of media support among candidates and its transfer between rounds.
 
-Para cada medio i y candidato j, la parte de apoyo es
+For each outlet i and candidate j, the support share is
 
     s_ij = e^{2 q_ij} / sum_k e^{2 q_ik},        sum_j s_ij = 1,
 
-con q_ij = a_j . z_i + b_j + v_i. Incluye la alineación ideológica y el
-contexto b_j (el clima de toda la prensa con el candidato). El tono del medio,
-v_i, se cancela: suma lo mismo a todos los q_ij de un medio, así que no
-cambia cómo reparte su apoyo. Sólo intervienen diferencias q_ij - q_ik dentro
-de un medio, que no dependen de ninguna convención. Interpretación: si el
-medio publica una mención evaluativa de cada candidato y exactamente una es
-positiva, s_ij es la probabilidad de que sea la de j.
+with q_ij = a_j . z_i + b_j + v_i. It includes the ideological alignment and
+the context b_j (the climate of the whole press towards the candidate). The
+outlet tone, v_i, cancels out: it adds the same to every q_ij of an outlet,
+so it does not change how the outlet splits its support. Only differences
+q_ij - q_ik within an outlet enter, and they depend on no convention.
+Interpretation: if the outlet publishes one evaluative mention of each
+candidate and exactly one is positive, s_ij is the probability that it is
+the one about j.
 
-Apoyo del sistema de medios: S_j = (1/m) sum_i s_ij (cada medio pesa igual).
-Transferencia entre una ronda y la siguiente:
+Support of the media system: S_j = (1/m) sum_i s_ij (every outlet weighs the
+same). Transfer between one round and the next:
 
     F_jk = (1/m) sum_i s_ij s'_ik,     sum_k F_jk = S_j,  sum_j F_jk = S'_k,
 
-es decir, el apoyo que cada medio le daba a j se redistribuye como ese medio
-reparte su apoyo en la ronda siguiente. El lift, (F_jk / S_j) / S'_k, es > 1
-si el apoyo de j va a k más que el apoyo promedio del sistema.
+that is, the support each outlet gave j is redistributed as that outlet
+splits its support in the next round. The lift, (F_jk / S_j) / S'_k, is > 1
+if the support of j goes to k more than the average support of the system.
 
-Incertidumbre: bootstrap paramétrico de las menciones. En cada réplica, los
-conteos de cada par (i, j) se remuestrean de una multinomial con las
-proporciones observadas y se reajusta el modelo; se reportan los percentiles
-2.5 y 97.5.
+Uncertainty: parametric bootstrap of the mentions. In each replicate, the
+counts of each (i, j) pair are resampled from a multinomial with the
+observed proportions and the model is refitted; the 2.5 and 97.5
+percentiles are reported.
 
-Usa los ajustes 2D de ``arg_analysis.py`` (el mismo modelo y convenciones),
-en las tres rondas: PASO (5 candidatos), generales (3) y ballotage (2).
+Uses the 2D fits of ``arg_analysis.py`` (the same model and conventions) in
+the three rounds: primary (5 candidates), general (3) and runoff (2).
 
-Guarda en ``script/output/arg/support/``:
+Writes to ``script/output/arg/support/``:
 
-    Figure_support.pdf/.png   S_j por ronda, con IC 95 %
-    Figure_flows.pdf/.png     Sankey de las transferencias F_jk
-    apoyo.csv                 S_j con IC por ronda
-    flujos.csv                F_jk con IC, la fracción del apoyo de j que va a
-                              k (F_jk / S_j) y el lift, por par de rondas
-    apoyo_por_medio.csv       s_ij por medio y ronda
+    Figure_support.pdf/.png   S_j per round, with 95 % CI
+    Figure_flows.pdf/.png     Sankey of the transfers F_jk
+    support.csv               S_j with CI per round
+    flows.csv                 F_jk with CI, the fraction of the support of j
+                              that goes to k (F_jk / S_j) and the lift, per
+                              pair of rounds
+    support_by_outlet.csv     s_ij per outlet and round
 
-Uso (desde cualquier directorio, con el virtualenv activado; tarda unos
-minutos):
+Usage (from any directory, with the virtual environment activated; takes a
+few minutes):
 
     python script/arg_support.py
     python script/arg_support.py --n-boot 200
@@ -64,13 +66,13 @@ OUTDIR = OUTPUT / "support"
 
 
 def shares(result: sb.BiasFit) -> pd.DataFrame:
-    """s_ij = e^{2 q_ij} / sum_k e^{2 q_ik} de un ajuste, medios x candidatos."""
+    """s_ij = e^{2 q_ij} / sum_k e^{2 q_ik} of a fit, outlets x candidates."""
     q = result.log_odds()
     return pd.DataFrame(softmax(2 * q.to_numpy(), axis=1), index=q.index, columns=q.columns)
 
 
 def resample(tensor: sb.MentionTensor, rng: np.random.Generator) -> sb.MentionTensor:
-    """Remuestrea los conteos de cada par de una multinomial con las proporciones observadas."""
+    """Resample the counts of each pair from a multinomial with the observed proportions."""
     counts = tensor.counts
     totals = counts.sum(axis=2)
     out = np.zeros_like(counts)
@@ -80,7 +82,7 @@ def resample(tensor: sb.MentionTensor, rng: np.random.Generator) -> sb.MentionTe
 
 
 def flows(left: pd.DataFrame, right: pd.DataFrame) -> pd.DataFrame:
-    """F_jk = (1/m) sum_i s_ij s'_ik: transferencia de apoyo de cada candidato j a cada k."""
+    """F_jk = (1/m) sum_i s_ij s'_ik: transfer of support from each candidate j to each k."""
     right = right.loc[left.index]
     return pd.DataFrame(left.to_numpy().T @ right.to_numpy() / len(left), index=left.columns, columns=right.columns)
 
@@ -93,17 +95,17 @@ def interval(samples: list[pd.DataFrame]) -> tuple[pd.DataFrame, pd.DataFrame]:
 
 
 def plot_support(table: pd.DataFrame, path) -> None:
-    """S_j por ronda, con IC 95 %."""
+    """S_j per round, with 95 % CI."""
     fig, axes = plt.subplots(1, len(STAGES), figsize=(10, 3.4), dpi=300,
                              gridspec_kw={"width_ratios": [5, 3, 2]}, sharey=True)
     for ax, (case, title) in zip(axes, STAGES):
-        r = table[table["ronda"] == case].set_index("candidato")
+        r = table[table["round"] == case].set_index("candidate")
         subjects = [s for s in ORDER if s in r.index]
         r = r.loc[subjects]
         x = np.arange(len(subjects))
         ax.bar(x, 100 * r["S"], width=0.6, color=[COLORS[s] for s in subjects], edgecolor="k", linewidth=0.5,
                alpha=0.9)
-        # El percentil no tiene por qué contener al estimador puntual: se recorta a cero.
+        # The percentile need not contain the point estimate: clip at zero.
         yerr = [100 * (r["S"] - r["low"]).clip(lower=0), 100 * (r["high"] - r["S"]).clip(lower=0)]
         ax.errorbar(x, 100 * r["S"], yerr=yerr, fmt="none", ecolor="k", elinewidth=0.8, capsize=3)
         ax.axhline(100 / len(subjects), color="grey", linestyle="--", linewidth=0.8)
@@ -121,7 +123,7 @@ def plot_support(table: pd.DataFrame, path) -> None:
 
 
 def plot_flows(support: dict[str, pd.Series], transfers: dict[tuple[str, str], pd.DataFrame], path) -> None:
-    """Sankey con nodos S_j (en %) y bandas F_jk, que se conservan en los dos extremos."""
+    """Sankey with nodes S_j (in %) and bands F_jk, which are conserved at both ends."""
     gap = 3.0
     fig, ax = plt.subplots(figsize=(8, 5.5), dpi=300)
     columns = [case for case, _ in STAGES]
@@ -164,8 +166,8 @@ def plot_flows(support: dict[str, pd.Series], transfers: dict[tuple[str, str], p
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--n-boot", type=int, default=100)
-    parser.add_argument("--restarts", type=int, default=10, help="restarts de los ajustes completos")
-    parser.add_argument("--boot-restarts", type=int, default=5, help="restarts en cada réplica")
+    parser.add_argument("--restarts", type=int, default=10, help="restarts of the full fits")
+    parser.add_argument("--boot-restarts", type=int, default=5, help="restarts of each replicate")
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
     OUTDIR.mkdir(parents=True, exist_ok=True)
@@ -188,7 +190,7 @@ def main() -> None:
         low, high = interval([r.mean(axis=0).to_frame() for r in boot[case]])
         support[case] = S
         for s in S.index:
-            support_rows.append({"ronda": case, "candidato": s, "S": S[s],
+            support_rows.append({"round": case, "candidate": s, "S": S[s],
                                  "low": low.loc[s].iloc[0], "high": high.loc[s].iloc[0]})
     transfers = {}
     for left, right in zip(columns, columns[1:]):
@@ -197,32 +199,32 @@ def main() -> None:
         transfers[(left, right)] = F
         for j in F.index:
             for k in F.columns:
-                flow_rows.append({"de": left, "a": right, "desde": j, "hacia": k,
+                flow_rows.append({"from_round": left, "to_round": right, "from": j, "to": k,
                                   "F": F.loc[j, k], "low": low.loc[j, k], "high": high.loc[j, k],
-                                  "fraccion_de_j": F.loc[j, k] / support[left][j],
+                                  "fraction_of_j": F.loc[j, k] / support[left][j],
                                   "lift": F.loc[j, k] / support[left][j] / support[right][k]})
 
     support_table = pd.DataFrame(support_rows)
     flow_table = pd.DataFrame(flow_rows)
-    support_table.to_csv(OUTDIR / "apoyo.csv", index=False)
-    flow_table.to_csv(OUTDIR / "flujos.csv", index=False)
-    pd.concat([point[case].add_prefix(f"{case}_") for case in columns], axis=1).to_csv(OUTDIR / "apoyo_por_medio.csv")
+    support_table.to_csv(OUTDIR / "support.csv", index=False)
+    flow_table.to_csv(OUTDIR / "flows.csv", index=False)
+    pd.concat([point[case].add_prefix(f"{case}_") for case in columns], axis=1).to_csv(OUTDIR / "support_by_outlet.csv")
     plot_support(support_table, OUTDIR / "Figure_support.pdf")
     plot_flows(support, transfers, OUTDIR / "Figure_flows.pdf")
 
-    print("\nApoyo (%, IC 95 %):")
+    print("\nSupport (%, 95 % CI):")
     for case in columns:
-        r = support_table[support_table["ronda"] == case]
+        r = support_table[support_table["round"] == case]
         print(f"  {case:<10} " + "  ".join(
             f"{LABELS[s]} {100 * S:.1f} [{100 * lo:.1f}, {100 * hi:.1f}]"
-            for s, S, lo, hi in zip(r["candidato"], r["S"], r["low"], r["high"])))
-    for value, name in [("fraccion_de_j", "fracción del apoyo de cada candidato que va a cada uno, %"),
+            for s, S, lo, hi in zip(r["candidate"], r["S"], r["low"], r["high"])))
+    for value, name in [("fraction_of_j", "fraction of each candidate's support that goes to each one, %"),
                         ("lift", "lift")]:
-        print(f"\nTransferencias ({name}):")
-        for (left, right), g in flow_table.groupby(["de", "a"], sort=False):
-            wide = g.pivot(index="desde", columns="hacia", values=value).rename(index=LABELS, columns=LABELS)
-            print(f"  {left} -> {right}\n{(wide * (100 if value == 'fraccion_de_j' else 1)).round(2).to_string()}")
-    print(f"\nFiguras y tablas en {OUTDIR}")
+        print(f"\nTransfers ({name}):")
+        for (left, right), g in flow_table.groupby(["from_round", "to_round"], sort=False):
+            wide = g.pivot(index="from", columns="to", values=value).rename(index=LABELS, columns=LABELS)
+            print(f"  {left} -> {right}\n{(wide * (100 if value == 'fraction_of_j' else 1)).round(2).to_string()}")
+    print(f"\nFigures and tables in {OUTDIR}")
 
 
 if __name__ == "__main__":

@@ -1,27 +1,27 @@
-"""EE.UU.: sensibilidad al ancho del prior gaussiano (respuesta al referee, punto 9).
+"""United States: sensitivity to the width of the Gaussian prior.
 
-Reajusta el modelo del paper (1D, neutros, tono por medio) cambiando el
-desvío σ del prior de todos los parámetros salvo ξ0 (``prior_scale`` de
-``sb.fit``): σ = 0.5, 1, 2, 5 y un prior plano (sin penalización,
-acotado solo por las cajas [-5, 5]). Para cada σ compara con el ajuste del
-paper (σ = 1):
+Refits the model (1D, with neutral mentions and outlet tone) changing the
+standard deviation σ of the prior on every parameter except ξ0
+(``prior_scale`` of ``sb.fit``): σ = 0.5, 1, 2, 5 and a flat prior (no
+penalty, bounded only by the [-5, 5] box). Each σ is compared with the fit
+of the paper (σ = 1):
 
-    Spearman de z, v y u con los de σ = 1     (rankings de los medios)
-    Spearman de z con el bias score de MB/FC  (la validación externa)
-    |Δq_ij| y max |Δξ_ij|                     (lo que predice el modelo)
-    Δℓ, log-verosimilitud sin penalizar menos la de σ = 1
+    Spearman of z, v and u with those at σ = 1   (rankings of the outlets)
+    Spearman of z with the MB/FC bias score      (the external validation)
+    |Δq_ij| and max |Δξ_ij|                      (what the model predicts)
+    Δℓ, unpenalised log-likelihood minus that at σ = 1
 
-|Δq_ij| se separa en dos grupos de celdas. Si el par (medio, candidato) tiene
-menciones positivas y negativas, q_ij queda fijado por los datos y casi no
-depende de σ. Si le faltan las de un signo (separación), el máximo de la
-verosimilitud está en q = ±∞: ahí el prior, o en el prior plano la caja, es
-lo único que fija el valor de q_ij.
+|Δq_ij| is split into two groups of cells. If the (outlet, candidate) pair
+has both positive and negative mentions, q_ij is pinned down by the data and
+barely depends on σ. If it lacks the mentions of one sign (separation), the
+likelihood is maximised at q = ±∞: there the prior, or with a flat prior the
+box, is the only thing that sets q_ij.
 
-Guarda en ``script/output/us/<año>/`` la tabla ``prior_sensitivity.csv`` y
-la figura ``FigureS_prior.pdf``; la de 2024 se copia a
+Writes to ``script/output/us/<year>/`` the table ``prior_sensitivity.csv``
+and the figure ``FigureS_prior.pdf``; the 2024 figure is copied to
 ``script/output/Supplementary_material/FigureS_prior_sensitivity.pdf``.
 
-Uso (desde cualquier directorio, con el virtualenv activado):
+Usage (from any directory, with the virtual environment activated):
 
     python script/us_prior_sensitivity.py
     python script/us_prior_sensitivity.py --years 2016 2020 2024
@@ -42,7 +42,7 @@ import sentiment_bias as sb
 from us_analysis import OUTDIR, PAPER_YEAR, SIGN_REFERENCE, SM_DIR, TOL, check_conventions
 from us_common import YEARS, load
 
-SCALES = [0.5, 1.0, 2.0, 5.0, None]  # None: prior plano
+SCALES = [0.5, 1.0, 2.0, 5.0, None]  # None: flat prior
 REFERENCE = 1.0
 PARAMETERS = {"z": "steelblue", "v": "seagreen", "u": "darkorange"}
 LEGEND = {"z": r"Ideological position ($z_i$)", "v": r"Tone ($e^{2v_i}$)", "u": r"Valence propensity ($e^{u_i}$)"}
@@ -79,7 +79,7 @@ def main() -> None:
         outdir.mkdir(parents=True, exist_ok=True)
         tensor, mbfc = load(year)
         bias = mbfc["bias_value"].dropna()
-        print(f"{year}: {tensor.n_outlets} medios x {tensor.n_subjects} candidatos, {tensor.n_mentions} menciones")
+        print(f"{year}: {tensor.n_outlets} outlets x {tensor.n_subjects} candidates, {tensor.n_mentions} mentions")
 
         fits = {label(s): fit(tensor, s, args.restarts, args.seed) for s in SCALES}
         reference = fits[label(REFERENCE)]
@@ -88,7 +88,7 @@ def main() -> None:
         ref_q, ref_xi = reference.log_odds().to_numpy(), evaluative_logits(reference)
         counts = tensor.counts
         separated = (counts[..., 0] == 0) | (counts[..., 2] == 0)
-        print(f"  {separated.sum()} de {separated.size} pares sin menciones de algún signo")
+        print(f"  {separated.sum()} of {separated.size} pairs lack the mentions of one sign")
 
         rows, dq = [], {}
         for name, result in fits.items():
@@ -125,9 +125,9 @@ def main() -> None:
         ax.set_title("(a)", loc="left", size=11)
 
         rng = np.random.default_rng(0)
-        floor = 1e-4  # diferencias menores se dibujan en el piso del eje
+        floor = 1e-4  # smaller differences are drawn at the bottom of the axis
         for i, name in enumerate(fits):
-            if name == label(REFERENCE):  # Δq = 0 por definición
+            if name == label(REFERENCE):  # Δq = 0 by definition
                 continue
             for mask, color, text in ((~separated, "black", "both signs observed"),
                                       (separated, "crimson", "one sign unobserved")):
@@ -148,7 +148,7 @@ def main() -> None:
         if year == PAPER_YEAR:
             SM_DIR.mkdir(parents=True, exist_ok=True)
             shutil.copy(outdir / "FigureS_prior.pdf", SM_DIR / "FigureS_prior_sensitivity.pdf")
-        print(f"  Figura en {outdir / 'FigureS_prior.pdf'}\n")
+        print(f"  Figure saved to {outdir / 'FigureS_prior.pdf'}\n")
 
 
 if __name__ == "__main__":

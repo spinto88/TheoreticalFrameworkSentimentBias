@@ -1,19 +1,16 @@
-"""Figura 1 del paper: esquema de las variables que determinan q_ij.
+"""Figure 1 of the paper: schematic of the variables that determine q_ij.
 
-Reconstruye el esquema de ``images/Figure1.pdf`` (hecho en LibreOffice Draw)
-con el mismo estilo —círculos y caja con borde negro, flechas con punta
-llena, Liberation Sans (métricamente igual a Arial)— y agrega el tono del
-medio v_i, análogo al contexto b_j:
+Rebuilds the schematic of the original manuscript (drawn in LibreOffice Draw)
+in the same style — circles and a box with black outlines, filled arrow
+heads, Liberation Sans (metrically identical to Arial) — and adds the outlet
+tone v_i, analogous to the context b_j:
 
-    z_i, a_j -> IA_ij          (alineamiento ideológico)
+    z_i, a_j -> IA_ij          (ideological alignment)
     IA_ij, b_j, v_i -> q_ij    (q_ij = a_j z_i + b_j + v_i)
 
-El PDF original no se puede editar directamente porque incrusta sólo un
-subconjunto de Arial sin la letra "v".
+Writes ``script/output/Figure1.pdf``.
 
-Guarda ``script/output/Figure1.pdf``.
-
-Uso (desde cualquier directorio, con el virtualenv activado):
+Usage (from any directory, with the virtual environment activated):
 
     python script/figure1_schema.py
 """
@@ -28,7 +25,7 @@ from matplotlib.patches import Circle, FancyArrowPatch, Rectangle
 
 OUTPUT = Path(__file__).resolve().parent / "output"
 plt.rcParams["font.family"] = "Liberation Sans"
-plt.rcParams["pdf.fonttype"] = 42  # TrueType incrustada, como el original
+plt.rcParams["pdf.fonttype"] = 42  # embedded TrueType, as in the original
 plt.rcParams["mathtext.fontset"] = "custom"
 for family in ("rm", "it", "bf", "sf", "tt", "cal"):
     plt.rcParams[f"mathtext.{family}"] = "Liberation Sans"
@@ -39,7 +36,7 @@ FONT = 22
 
 
 def node_label(ax, x: float, y: float, base: str, sub: str) -> None:
-    """Texto como en el original: letra grande y subíndice chico, sin itálica."""
+    """Text as in the original: large letter and small subscript, upright."""
     ax.text(x, y, rf"$\mathrm{{{base}}}_{{\mathrm{{{sub}}}}}$", ha="center", va="center", size=FONT)
 
 
@@ -82,7 +79,7 @@ def main() -> None:
     path = OUTPUT / "Figure1.pdf"
     fig.savefig(path, bbox_inches="tight", pad_inches=0.05)
     plt.close(fig)
-    print(f"Figura guardada en {path}")
+    print(f"Figure saved to {path}")
 
 
 if __name__ == "__main__":

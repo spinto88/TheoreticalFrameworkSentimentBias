@@ -1,23 +1,23 @@
-"""Figura 1 del paper (propuesta): el modelo generativo completo.
+"""Figure 1 of the paper (proposal): the full generative model.
 
-Extiende el esquema de ``figure1_schema.py`` (mismo estilo: círculos con borde
-negro, flechas con punta llena, Liberation Sans) a los dos bloques del modelo:
+Extends the schematic of ``figure1_schema.py`` (same style: circles with black
+outlines, filled arrow heads, Liberation Sans) to both blocks of the model:
 
-    signo        z_i, a_j -> IA_ij;  IA_ij, b_j, v_i -> q_ij
-    evaluativo   u_i, t_j, xi0 -> xi_ij
+    sign         z_i, a_j -> IA_ij;  IA_ij, b_j, v_i -> q_ij
+    evaluative   u_i, t_j, xi0 -> xi_ij
 
-y a los conteos observados, donde se unen:
+and to the observed counts, where they meet:
 
     xi_ij -> n^a_ij;  q_ij, n^a_ij -> n^+_ij
 
-sin las fórmulas (Bin, rho, pi), que están en el texto principal.
+without the formulas (Bin, rho, pi), which are in the main text.
 
-Las variables ideológicas (z, a, IA) van coloreadas; los conteos observados,
-sombreados en gris, como es habitual en los modelos gráficos.
+The ideological variables (z, a, IA) are coloured; the observed counts are
+shaded grey, as usual in graphical models.
 
-Guarda ``script/output/Figure1_model.pdf``.
+Writes ``script/output/Figure1_model.pdf``.
 
-Uso (desde cualquier directorio, con el virtualenv activado):
+Usage (from any directory, with the virtual environment activated):
 
     python script/figure1_model.py
 """
@@ -41,8 +41,8 @@ RADIUS = 0.55
 LINE = 1.1
 FONT = 17
 SMALL = 11
-IDEOLOGY = "#cfe0ee"  # variables ideológicas
-OBSERVED = "#d9d9d9"  # conteos observados
+IDEOLOGY = "#cfe0ee"  # ideological variables
+OBSERVED = "#d9d9d9"  # observed counts
 BAND = "#f4f4f4"
 
 
@@ -81,7 +81,7 @@ def main() -> None:
     ax.set_aspect("equal")
     ax.axis("off")
 
-    # Bloque de signo
+    # Sign block
     band(ax, 0, 3.55, 5.9, 7.5, "Sign of the evaluative mentions")
     z, a, b, v = (0.75, 6.1), (2.15, 6.1), (3.75, 6.1), (5.15, 6.1)
     ia, q = (1.45, 4.55), (3.75, 4.35)
@@ -98,7 +98,7 @@ def main() -> None:
     arrow(ax, (b[0], b[1] - RADIUS - gap), (q[0], q[1] + RADIUS + gap))
     arrow(ax, (v[0] - 0.3, v[1] - RADIUS - gap), (q[0] + 0.4, q[1] + 0.4 + gap))
 
-    # Bloque evaluativo
+    # Evaluative block
     band(ax, 0, -0.5, 5.9, 3.45, "Evaluative vs. neutral mentions")
     u, t, xi0 = (0.75, 2.05), (2.15, 2.05), (3.55, 2.05)
     xi = (2.15, 0.35)
@@ -110,7 +110,7 @@ def main() -> None:
     arrow(ax, (t[0], t[1] - RADIUS - gap), (xi[0], xi[1] + RADIUS + gap))
     arrow(ax, (xi0[0] - 0.3, xi0[1] - RADIUS - gap + 0.08), (xi[0] + 0.4, xi[1] + 0.4 + gap))
 
-    # Conteos observados
+    # Observed counts
     plus, evaluative = (7.6, 4.35), (7.6, 0.35)
     box(ax, plus, r"$\mathrm{n^{+}_{ij}}$", 1.3, fill=OBSERVED)
     box(ax, evaluative, r"$\mathrm{n^{a}_{ij}}$", 1.3, fill=OBSERVED)
@@ -122,7 +122,7 @@ def main() -> None:
     path = OUTPUT / "Figure1_model.pdf"
     fig.savefig(path, bbox_inches="tight", pad_inches=0.05)
     plt.close(fig)
-    print(f"Figura guardada en {path}")
+    print(f"Figure saved to {path}")
 
 
 if __name__ == "__main__":

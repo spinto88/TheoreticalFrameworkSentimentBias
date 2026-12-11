@@ -1,11 +1,10 @@
-"""Exporta a PNG todas las figuras PDF de ``script/output``.
+"""Export every PDF figure in ``script/output`` to PNG.
 
-Cada ``<nombre>.pdf`` se convierte en ``<nombre>.png`` en la misma carpeta,
-con pdftoppm (poppler). Convierte desde el PDF, en lugar de que cada script
-guarde también un PNG, para que las figuras compuestas con pdflatex (Fig. 2,
-S3, S5 y S8) también tengan su versión PNG.
+Each ``<name>.pdf`` becomes ``<name>.png`` in the same folder, with pdftoppm
+(poppler). Converting from the PDF, rather than having every script also save
+a PNG, keeps a single source for each figure.
 
-Uso (después de generar las figuras):
+Usage (after generating the figures):
 
     python script/export_png.py
     python script/export_png.py --dpi 600
@@ -29,7 +28,7 @@ def main() -> None:
             check=True,
         )
         print(f"  {pdf.with_suffix('.png').relative_to(OUTPUT)}")
-    print(f"{len(pdfs)} figuras exportadas a PNG ({args.dpi} dpi) en {OUTPUT}")
+    print(f"{len(pdfs)} figures exported to PNG ({args.dpi} dpi) in {OUTPUT}")
 
 
 if __name__ == "__main__":

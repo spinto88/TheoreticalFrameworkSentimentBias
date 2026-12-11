@@ -1,30 +1,30 @@
-"""Argentina 2023 (primera vuelta): ¿cuántas dimensiones sostienen los datos?
+"""Argentina 2023 (general election): how many dimensions do the data support?
 
-Compara cuatro variantes del bloque de signo sobre
-``data/DataArg/data_modelo_generales_2d.json`` (el bloque evaluativo es el
-mismo en todas, así que no entra en la comparación):
+Compares four variants of the sign block on ``data/DataArg/general.json``
+(the evaluative block is the same in all of them, so it does not enter the
+comparison):
 
     1D            q_ij = a_j z_i + b_j
-    1D + tono     q_ij = a_j z_i + b_j + v_i
+    1D + tone     q_ij = a_j z_i + b_j + v_i
     2D            q_ij = a_j . z_i + b_j
-    2D + tono     q_ij = a_j . z_i + b_j + v_i    (el modelo del paper; saturado, k = d + 1)
+    2D + tone     q_ij = a_j . z_i + b_j + v_i    (the model of the paper; saturated, k = d + 1)
 
-con dos criterios:
+with two criteria:
 
-    - log-verosimilitud sin penalizar y AIC, contando parámetros libres
-      (descontado el gauge): 1D m+2k-2, 1D+tono 2m+2k-4, 2D 2m+3k-6,
-      2D+tono 3m+3k-9 = mk;
-    - validación cruzada por thinning binomial: cada conteo se parte al azar
-      en dos mitades, se ajusta con una y se evalúa la log-verosimilitud del
-      bloque de signo en la otra, en nats por mención evaluativa; se repite
-      ``--cv-splits`` veces y se reporta la diferencia con el modelo del
-      paper, con su error estándar.
+    - unpenalised log-likelihood and AIC, counting free parameters (net of
+      the gauge): 1D m+2k-2, 1D+tone 2m+2k-4, 2D 2m+3k-6,
+      2D+tone 3m+3k-9 = mk;
+    - cross-validation by binomial thinning: each count is split at random
+      into two halves, the model is fitted on one and the sign-block
+      log-likelihood is evaluated on the other, in nats per evaluative
+      mention; this is repeated ``--cv-splits`` times and the difference
+      with the model of the paper is reported, with its standard error.
 
-Guarda ``script/output/arg/generales/2d/dimensions.csv`` (tabla de comparación) y
-``dimensions_cv.csv`` (cada partición).
+Writes ``script/output/arg/general/2d/dimensions.csv`` (comparison table) and
+``dimensions_cv.csv`` (every split).
 
-Uso (desde cualquier directorio, con el virtualenv activado; tarda unos
-minutos):
+Usage (from any directory, with the virtual environment activated; takes a
+few minutes):
 
     python script/arg_dimensions.py
     python script/arg_dimensions.py --cv-splits 20
@@ -38,19 +38,19 @@ import pandas as pd
 import sentiment_bias as sb
 from arg_analysis import DATA, SIGN_REFERENCE, TOL, case_dir
 
-OUTDIR = case_dir("generales", 2)
+OUTDIR = case_dir("general", 2)
 
-VARIANTS = {  # nombre: (D, tono)
+VARIANTS = {  # name: (D, tone)
     "1D": (1, False),
-    "1D + tono": (1, True),
+    "1D + tone": (1, True),
     "2D": (2, False),
-    "2D + tono": (2, True),
+    "2D + tone": (2, True),
 }
-PAPER = "2D + tono"
+PAPER = "2D + tone"
 
 
 def free_parameters(m: int, k: int, d: int, tone: bool) -> int:
-    """Parámetros del bloque de signo descontando el gauge."""
+    """Parameters of the sign block, net of the gauge."""
     raw = (m + k) * d + k + (m if tone else 0)
     gauge = d * d + d + ((d + 1) if tone else 0)
     return min(raw - gauge, m * k)
@@ -81,7 +81,7 @@ def cross_validation(tensor: sb.MentionTensor, splits: int, restarts: int) -> pd
             q = fit(train_tensor, d, tone, restarts, split).log_odds().to_numpy()
             rows.append({"split": split, "variant": name,
                          "nats_per_mention": sign_log_likelihood(q, test) / n_test})
-        print(f"  partición {split + 1}/{splits}")
+        print(f"  split {split + 1}/{splits}")
     return pd.DataFrame(rows)
 
 
@@ -96,8 +96,8 @@ def main() -> None:
 
     tensor = sb.read_json(DATA)
     m, k = tensor.n_outlets, tensor.n_subjects
-    print(f"{m} medios x {k} candidatos, {tensor.n_mentions} menciones,"
-          f" {int(tensor.counts[..., [0, 2]].sum())} evaluativas")
+    print(f"{m} outlets x {k} candidates, {tensor.n_mentions} mentions,"
+          f" {int(tensor.counts[..., [0, 2]].sum())} evaluative")
 
     table = []
     for name, (d, tone) in VARIANTS.items():
@@ -107,10 +107,10 @@ def main() -> None:
         table.append({"variant": name, "free_parameters": p, "log_likelihood": ll,
                       "AIC": -2 * ll + 2 * p, "restart_loss_range": float(np.ptp(result.losses))})
     table = pd.DataFrame(table).set_index("variant")
-    print("\nAjuste completo:")
+    print("\nFull fit:")
     print(table.round(2).to_string())
 
-    print(f"\nValidación cruzada ({args.cv_splits} particiones por thinning binomial):")
+    print(f"\nCross-validation ({args.cv_splits} splits by binomial thinning):")
     cv = cross_validation(tensor, args.cv_splits, args.cv_restarts)
     wide = cv.pivot(index="split", columns="variant", values="nats_per_mention")
     for name in VARIANTS:
@@ -119,10 +119,10 @@ def main() -> None:
         table.loc[name, "cv_nats_per_mention"] = wide[name].mean()
         table.loc[name, f"cv_vs_{PAPER}"] = delta.mean()
         table.loc[name, "cv_se"] = se
-        print(f"  {name:<10} {wide[name].mean():.5f} nats/mención   vs {PAPER}: {delta.mean():+.5f} ± {se:.5f}")
+        print(f"  {name:<10} {wide[name].mean():.5f} nats/mention   vs {PAPER}: {delta.mean():+.5f} ± {se:.5f}")
     table.to_csv(OUTDIR / "dimensions.csv")
     cv.to_csv(OUTDIR / "dimensions_cv.csv", index=False)
-    print(f"\nTablas en {OUTDIR}")
+    print(f"\nTables in {OUTDIR}")
 
 
 if __name__ == "__main__":

@@ -1,70 +1,70 @@
-"""Argentina 2023 con el modelo definitivo del paper: PASO, generales y ballotage.
+"""Argentina 2023 with the model of the paper: primaries, general election and runoff.
 
-Modelo, con ``sb.fit(..., outlet_tone=True)``:
+Model, fitted with ``sb.fit(..., outlet_tone=True)``:
 
-    signo        q_ij   = a_j . z_i + b_j + v_i
-    evaluativo   xi_ij  = xi0 + u_i + t_j
+    sign         q_ij   = a_j . z_i + b_j + v_i
+    evaluative   xi_ij  = xi0 + u_i + t_j
 
-Casos, en orden cronológico, y dimensiones que se ajustan:
+Cases, in chronological order, and the dimensions fitted:
 
-    paso        13 de agosto, 5 candidatos (Bullrich, Grabois, Larreta,
-                Massa, Milei)                                   1D y 2D
-    generales   22 de octubre, 3 candidatos (Bullrich, Massa, Milei)  1D y 2D
-    ballotage   19 de noviembre, 2 candidatos (Massa, Milei)    1D y 2D
+    primary     August 13 (PASO), 5 candidates (Bullrich, Grabois, Larreta,
+                Massa, Milei)                                      1D and 2D
+    general     October 22, 3 candidates (Bullrich, Massa, Milei)  1D and 2D
+    runoff      November 19, 2 candidates (Massa, Milei)           1D and 2D
 
-El bloque de signo está saturado cuando k <= d + 1 (generales en 2D,
-ballotage en 1D): es entonces una reparametrización de los q_ij observados
-(suavizada por los previos) que separa el tono de cada medio, v_i, de cómo
-trata a cada candidato, z_i . a_j = q_ij - <q_.j> - v_i.
+The sign block is saturated when k <= d + 1 (general election in 2D, runoff
+in 1D): it is then a reparametrisation of the observed q_ij (smoothed by the
+priors) that separates the tone of each outlet, v_i, from how it treats each
+candidate, z_i . a_j = q_ij - <q_.j> - v_i.
 
-Convenciones (verificadas): sum(z) = 0, sum|z|^2 = 1, z^T z diagonal y
-decreciente, Página/12 con z_1 < 0, sum(a) = 0, sum(v) = sum(u) = sum(t) = 0.
-Con ellas b_j = <q_ij>_i y v_i = <q_ij - b_j>_j. Los parámetros que no son
-ideológicos se grafican como factores de odds, como en EE.UU.: e^{2v_i} y
-e^{2b_j} (positivas/negativas), e^{u_i} y e^{t_j} (evaluativas/neutras).
+Conventions (checked): sum(z) = 0, sum|z|^2 = 1, z^T z diagonal and
+decreasing, Página/12 with z_1 < 0, sum(a) = 0, sum(v) = sum(u) = sum(t) = 0.
+With them b_j = <q_ij>_i and v_i = <q_ij - b_j>_j. The non-ideological
+parameters are plotted as odds factors, as for the United States: e^{2v_i}
+and e^{2b_j} (positive/negative), e^{u_i} and e^{t_j} (evaluative/neutral).
 
-Validación contra las etiquetas externas del Reuters Institute Digital News
-Report 2023 (7 medios: 3 favorables al gobierno de Fernández, del que Massa
-era candidato, y 4 críticos): si el modelo captura estructura ideológica, los medios con la
-misma etiqueta deberían quedar más cerca entre sí que lo esperado por azar.
-Estadístico: distancia euclídea media entre los perfiles de afinidad
-(z_i . a_j)_j de los pares de medios con la misma etiqueta. Como
-z_i . a_j = q_ij - <q_.j> - v_i, la distancia entre dos perfiles es la de
-las filas de q centradas por su media sobre candidatos: depende sólo de los
-q_ij ajustados y de ninguna convención (origen, escala, rotación ni
-reflexión de los ejes). En 1D es proporcional a |z_i - z_k|.
+Validation against the external labels of the Reuters Institute Digital News
+Report 2023 (7 outlets: 3 supportive of the Fernández government, whose
+candidate was Massa, and 4 critical of it): if the model captures
+ideological structure, outlets with the same label should be closer to each
+other than expected by chance. Statistic: mean Euclidean distance between
+the affinity profiles (z_i . a_j)_j of the pairs of outlets with the same
+label. Since z_i . a_j = q_ij - <q_.j> - v_i, the distance between two
+profiles is that between the rows of q centred on their mean over
+candidates: it depends only on the fitted q_ij and on no convention (origin,
+scale, rotation or reflection of the axes). In 1D it is proportional to
+|z_i - z_k|.
 
-Modelo nulo: repartir las etiquetas al azar entre los 7 medios, conservando
-cuántos son oficialistas (3) y cuántos opositores (4). Hay C(7, 3) = 35 repartos, así
-que se enumeran todos y el p-valor es exacto.
+Null model: assign the labels at random among the 7 outlets, keeping how
+many are pro-government (3) and how many critical (4). There are
+C(7, 3) = 35 assignments, so all are enumerated and the p-value is exact.
 
-Por caso y dimensión, en ``script/output/arg/<caso>/<d>d/``:
+For each case and dimension, in ``script/output/arg/<case>/<d>d/``:
 
-    Figure_alignment.pdf   1D: z por medio en barras, con a por candidato en
-                           un inset. 2D: plano latente con z de cada medio y
-                           la dirección de cada a_j
-    Figure_alignment_affinity.pdf  la misma, con cada medio pintado por el
-                           candidato con el que tiene mayor afinidad
-                           (intensidad proporcional a esa afinidad)
-    Figure_favored.pdf     medios agrupados según el candidato que más
-                           favorecen respecto del medio promedio y más allá
-                           de su tono, argmax_j z_i . a_j (sólo afinidades
-                           positivas)
-    Figure_outlets.pdf     e^{2v} (arriba) y e^{u} (abajo) por medio
-    Figure_candidates.pdf  e^{2b} y e^{t} por candidato
-    Figure_validation.pdf  distribución nula exacta del estadístico de
-                           test, con el valor observado
-    medios.csv             z, v, u, e^{2v}, e^{u}, afinidades, candidato más
-                           favorecido y etiqueta externa
-    candidatos.csv         a, b, t, e^{2b}, e^{t}
-    resumen.csv            menciones, xi0, verosimilitudes y validación
+    Figure_alignment.pdf   1D: z per outlet as bars, with a per candidate in
+                           an inset. 2D: latent plane with the z of each
+                           outlet and the direction of each a_j
+    Figure_alignment_affinity.pdf  the same, with each outlet coloured by the
+                           candidate it has the highest affinity with
+                           (intensity proportional to that affinity)
+    Figure_favored.pdf     outlets grouped by the candidate they favour most
+                           relative to the average outlet and beyond their
+                           tone, argmax_j z_i . a_j (positive affinities only)
+    Figure_outlets.pdf     e^{2v} (top) and e^{u} (bottom) per outlet
+    Figure_candidates.pdf  e^{2b} and e^{t} per candidate
+    Figure_validation.pdf  exact null distribution of the test statistic,
+                           with the observed value
+    outlets.csv            z, v, u, e^{2v}, e^{u}, affinities, most favoured
+                           candidate and external label
+    candidates.csv         a, b, t, e^{2b}, e^{t}
+    summary.csv            mentions, xi0, likelihoods and validation
 
-y ``script/output/arg/parametros.md`` con los parámetros de todos los ajustes.
+and ``script/output/arg/parameters.md`` with the parameters of every fit.
 
-Uso (desde cualquier directorio, con el virtualenv activado):
+Usage (from any directory, with the virtual environment activated):
 
     python script/arg_analysis.py
-    python script/arg_analysis.py --cases generales --dimensions 2
+    python script/arg_analysis.py --cases general --dimensions 2
 """
 
 import argparse
@@ -87,28 +87,29 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data" / "DataArg"
 OUTPUT = ROOT / "script" / "output" / "arg"
 
-CASES = {  # nombre: (archivo, dimensiones)
-    "paso": ("datos_paso_modelo_2d.json", (1, 2)),
-    "generales": ("data_modelo_generales_2d.json", (1, 2)),
-    "ballotage": ("datos_balottage_1d.json", (1, 2)),
+CASES = {  # name: (file, dimensions)
+    "primary": ("primary.json", (1, 2)),
+    "general": ("general.json", (1, 2)),
+    "runoff": ("runoff.json", (1, 2)),
 }
-DATA = DATA_DIR / CASES["generales"][0]  # el caso del texto principal
+DATA = DATA_DIR / CASES["general"][0]  # the case of the main text
 
-# Con la tolerancia por defecto (1e-6) L-BFGS-B se detiene antes del óptimo y
-# en 2D los ejes principales rotan entre corridas; con 1e-14 coinciden.
+# With the default tolerance (1e-6) L-BFGS-B stops short of the optimum and in
+# 2D the principal axes rotate between runs; with 1e-14 they agree.
 TOL = 1e-14
 SIGN_REFERENCE = "Pagina12ok"
 COLORS = {"bullrich": "goldenrod", "larreta": "sandybrown", "massa": "steelblue",
           "grabois": "seagreen", "milei": "darkviolet"}
 LABELS = {"bullrich": "Bullrich", "larreta": "Larreta", "massa": "Massa", "grabois": "Grabois", "milei": "Milei"}
 
-# Etiquetas externas: Reuters Institute Digital News Report 2023, capítulo de
-# Argentina (Mitchelstein y Boczkowski, p. 110). Clarín, La Nación y sus canales
-# de cable (TN, LN+) "have been critical of" Fernández y Kirchner; Página/12 y
-# C5N "have been supportive of the government", y la TV Pública es percibida
-# como "biased in favour of the government". Massa era el candidato del
-# oficialismo. Reemplazan a las de grupo mediático (Media Ownership Monitor),
-# que el DNR no respalda en varios casos (p. ej., Infobae como Left).
+# External labels: Reuters Institute Digital News Report 2023, Argentina
+# chapter (Mitchelstein and Boczkowski, p. 110). Clarín, La Nación and their
+# cable channels (TN, LN+) "have been critical of" Fernández and Kirchner;
+# Página/12 and C5N "have been supportive of the government", and TV Pública
+# is perceived as "biased in favour of the government". Massa was the
+# government's candidate. They replace the media-group labels (Media
+# Ownership Monitor), which the DNR does not support in several cases (e.g.,
+# Infobae as Left).
 GOVERNMENT = ["Pagina12ok", "C5N.Noticias", "TVPublica"]
 OPPOSITION = ["clarincom", "todonoticias", "lanacion", "lanacionmas"]
 LABEL_COLORS = {"Critical of the government": "red", "Supportive of the government": "blue", "Unclassified": "gray"}
@@ -137,7 +138,7 @@ def check_conventions(result: sb.BiasFit) -> None:
     assert np.isclose((z**2).sum(), 1, atol=1e-10), f"sum|z|^2 = {(z**2).sum():.10f}"
     off_diagonal = gram - np.diag(np.diag(gram))
     assert np.allclose(off_diagonal, 0, atol=1e-10) and np.all(np.diff(np.diag(gram)) <= 0), \
-        "z^T z no diagonal decreciente"
+        "z^T z is not diagonal and decreasing"
     assert np.allclose(a.sum(axis=0), 0, atol=1e-10), f"sum(a) = {a.sum(axis=0)}"
     for name, values in [("v", v), ("u", result.u), ("t", result.t)]:
         assert np.isclose(np.sum(values), 0, atol=1e-10), f"sum({name}) = {np.sum(values):.3e}"
@@ -145,25 +146,26 @@ def check_conventions(result: sb.BiasFit) -> None:
     assert np.allclose(v, (q - b).mean(axis=1), atol=1e-10), "v_i != <q_ij - b_j>_j"
     assert np.allclose(q - b - v[:, None], z @ a.T, atol=1e-10), "q - b - v != z a"
     assert result.z.loc[SIGN_REFERENCE, "dim_1"] < 0, f"z_1[{SIGN_REFERENCE}] >= 0"
-    print(f"  Convenciones verificadas; z^T z = diag({', '.join(f'{x:.3f}' for x in np.diag(gram))})")
+    print(f"  Conventions checked; z^T z = diag({', '.join(f'{x:.3f}' for x in np.diag(gram))})")
 
 
 def affinity(result: sb.BiasFit) -> pd.DataFrame:
-    """z_i . a_j = q_ij - <q_.j>_i - v_i: cuánto más favorable que el promedio, más allá del tono."""
+    """z_i . a_j = q_ij - <q_.j>_i - v_i: how much more favourable than average, beyond the tone."""
     q = result.log_odds()
     values = (q - q.mean(axis=0)).sub(result.v, axis=0)
     assert np.allclose(values, result.z.to_numpy() @ result.a.to_numpy().T, atol=1e-10)
     return values
 
 
-# --- Validación ---------------------------------------------------------------
+# --- Validation --------------------------------------------------------------
 
 
 def permutation_test(distances: np.ndarray, n_left: int) -> tuple[float, np.ndarray, float]:
-    """Distancia media entre pares con la misma etiqueta, su nulo exacto y el p-valor.
+    """Mean distance between pairs with the same label, its exact null and the p-value.
 
-    Los primeros ``n_left`` medios de ``distances`` son los oficialistas; el p-valor
-    es la fracción de repartos con una distancia media menor o igual.
+    The first ``n_left`` outlets of ``distances`` are the pro-government ones;
+    the p-value is the fraction of assignments with a smaller or equal mean
+    distance.
     """
     n = len(distances)
     upper = np.triu_indices(n, 1)
@@ -180,14 +182,14 @@ def permutation_test(distances: np.ndarray, n_left: int) -> tuple[float, np.ndar
 
 
 def validation(result: sb.BiasFit) -> tuple[float, np.ndarray, float]:
-    """Test exacto de las etiquetas oficialismo/oposición sobre los perfiles de afinidad: observado, nulo y p."""
+    """Exact test of the government/opposition labels on the affinity profiles: observed, null and p."""
     labelled = GOVERNMENT + OPPOSITION
     missing = set(labelled) - set(result.z.index)
-    assert not missing, f"Medios etiquetados que no están en el ajuste: {missing}"
+    assert not missing, f"Labelled outlets missing from the fit: {missing}"
     profiles = affinity(result).loc[labelled].to_numpy()
     distances = np.linalg.norm(profiles[:, None, :] - profiles[None, :, :], axis=2)
     observed, null, p = permutation_test(distances, len(GOVERNMENT))
-    print(f"  Validación: observado {observed:.3f}, nulo media {null.mean():.3f}, p = {p:.4f}")
+    print(f"  Validation: observed {observed:.3f}, null mean {null.mean():.3f}, p = {p:.4f}")
     return observed, null, p
 
 
@@ -205,11 +207,11 @@ def plot_validation(test: tuple[float, np.ndarray, float], path: Path) -> None:
     plt.close(fig)
 
 
-# --- Figuras ------------------------------------------------------------------
+# --- Figures ------------------------------------------------------------------
 
 
 def plot_favored(result: sb.BiasFit, path: Path) -> None:
-    """Cada medio en el panel del candidato que más favorece, ordenado de más a menos afín."""
+    """Each outlet in the panel of the candidate it favours most, sorted from most to least affine."""
     values = affinity(result)
     best = values.idxmax(axis=1)
     groups = {s: values.loc[best == s, s].sort_values() for s in values.columns}
@@ -218,13 +220,13 @@ def plot_favored(result: sb.BiasFit, path: Path) -> None:
     for s, g in groups.items():
         print(f"    {LABELS[s]} ({len(g)}): {', '.join(g.index[::-1])}")
     if excluded:
-        print(f"    Sin afinidad positiva con ninguno ({len(excluded)}): {', '.join(excluded)}")
+        print(f"    No positive affinity with anyone ({len(excluded)}): {', '.join(excluded)}")
 
     sizes = [len(g) for g in groups.values()]
     fig, axes = plt.subplots(len(groups), 1, figsize=(5, 0.24 * sum(sizes) + 2.2), dpi=300, sharex=True,
                              gridspec_kw={"height_ratios": sizes}, squeeze=False)
     for ax, (subject, g) in zip(axes[:, 0], groups.items()):
-        rows = np.arange(len(g))  # el más afín arriba
+        rows = np.arange(len(g))  # the most affine at the top
         ax.barh(rows, g.to_numpy(), color=COLORS[subject], edgecolor="k", linewidth=0.5, alpha=0.85)
         ax.set_yticks(rows, g.index, size=8)
         ax.set_ylim(-0.6, len(g) - 0.4)
@@ -238,12 +240,12 @@ def plot_favored(result: sb.BiasFit, path: Path) -> None:
 
 
 def outlet_colors(result: sb.BiasFit, index, by_affinity: bool, alpha: float) -> tuple[list, list]:
-    """Colores de los medios de ``index`` y entradas de la leyenda.
+    """Colours of the outlets in ``index`` and legend entries.
 
-    Sin ``by_affinity``, por la etiqueta externa (oficialismo/oposición). Con
-    ``by_affinity``, por el candidato con el que cada medio tiene mayor
-    afinidad z_i . a_j, con una intensidad proporcional a esa afinidad (la
-    máxima de la muestra, opaca).
+    Without ``by_affinity``, by the external label (government/opposition).
+    With ``by_affinity``, by the candidate each outlet has the highest
+    affinity z_i . a_j with, with an intensity proportional to that affinity
+    (the highest in the sample is opaque).
     """
     if not by_affinity:
         labels = {**{o: "Supportive of the government" for o in GOVERNMENT}, **{o: "Critical of the government" for o in OPPOSITION}}
@@ -258,10 +260,10 @@ def outlet_colors(result: sb.BiasFit, index, by_affinity: bool, alpha: float) ->
 
 
 def plot_alignment_1d(result: sb.BiasFit, path: Path, by_affinity: bool = False) -> None:
-    """1D: z por medio en barras, con a por candidato en un inset.
+    """1D: z per outlet as bars, with a per candidate in an inset.
 
-    Los medios van coloreados por la etiqueta externa o, con ``by_affinity``,
-    por el candidato con el que tienen mayor afinidad.
+    The outlets are coloured by the external label or, with ``by_affinity``,
+    by the candidate they have the highest affinity with.
     """
     z, a = result.z["dim_1"].sort_values(), result.a["dim_1"].sort_values()
     m = len(z)
@@ -281,7 +283,7 @@ def plot_alignment_1d(result: sb.BiasFit, path: Path, by_affinity: bool = False)
     bottom = min(1.08 * z.min(), -top * 0.60 / 0.40)
     ax.set_ylim(bottom, top)
 
-    zero = -bottom / (top - bottom)  # altura del cero, en fracción de los ejes
+    zero = -bottom / (top - bottom)  # height of zero, as a fraction of the axes
     inset = ax.inset_axes([0.60, 0.13, 0.38, zero - 0.17])
     amax = np.abs(a).max()
     inset.bar(range(len(a)), a.to_numpy(), width=0.7, linewidth=0.5, edgecolor="k",
@@ -301,10 +303,10 @@ def plot_alignment_1d(result: sb.BiasFit, path: Path, by_affinity: bool = False)
 
 
 def plot_alignment_2d(result: sb.BiasFit, path: Path, by_affinity: bool = False) -> None:
-    """2D: plano latente con z de cada medio y la dirección de cada a_j.
+    """2D: latent plane with the z of each outlet and the direction of each a_j.
 
-    Los medios van coloreados por la etiqueta externa o, con ``by_affinity``,
-    por el candidato con el que tienen mayor afinidad.
+    The outlets are coloured by the external label or, with ``by_affinity``,
+    by the candidate they have the highest affinity with.
     """
     fig, ax = plt.subplots(figsize=(4.8, 4.8), dpi=300)
     zs = result.z.to_numpy() / np.abs(result.z.to_numpy()).max()
@@ -333,7 +335,7 @@ def plot_alignment_2d(result: sb.BiasFit, path: Path, by_affinity: bool = False)
 
 
 def plot_candidate_odds(result: sb.BiasFit, path: Path) -> None:
-    """Contexto e^{2b_j} (izquierda) y carga evaluativa e^{t_j} (derecha), en el mismo orden (por a_1)."""
+    """Context e^{2b_j} (left) and valence load e^{t_j} (right), in the same order (by a_1)."""
     order = result.a["dim_1"].sort_values().index
     fig, axes = plt.subplots(1, 2, figsize=(7.5 if len(order) > 3 else 7, 3), dpi=300)
     for ax, values, factor, label, letter in [
@@ -359,7 +361,7 @@ def plot_candidate_odds(result: sb.BiasFit, path: Path) -> None:
     plt.close(fig)
 
 
-# --- Tablas -------------------------------------------------------------------
+# --- Tables -------------------------------------------------------------------
 
 
 def outlet_table(result: sb.BiasFit, tensor: sb.MentionTensor) -> pd.DataFrame:
@@ -369,11 +371,11 @@ def outlet_table(result: sb.BiasFit, tensor: sb.MentionTensor) -> pd.DataFrame:
     table = pd.DataFrame({f"z_{k + 1}": result.z[f"dim_{k + 1}"] for k in range(d)})
     table = table.assign(v=result.v, u=result.u, **{"e^2v": np.exp(2 * result.v), "e^u": np.exp(result.u)})
     values = affinity(result)
-    table = table.join(values.add_prefix("afinidad_"))
-    table["candidato_favorecido"] = values.idxmax(axis=1).map(LABELS)
-    table["etiqueta"] = [labels.get(o, "") for o in table.index]
-    table["menciones"] = counts.sum(axis=(1, 2))
-    table["fraccion_neutras"] = counts[..., 1].sum(axis=1) / counts.sum(axis=(1, 2))
+    table = table.join(values.add_prefix("affinity_"))
+    table["favored_candidate"] = values.idxmax(axis=1).map(LABELS)
+    table["label"] = [labels.get(o, "") for o in table.index]
+    table["mentions"] = counts.sum(axis=(1, 2))
+    table["neutral_fraction"] = counts[..., 1].sum(axis=1) / counts.sum(axis=(1, 2))
     return table.sort_values("z_1")
 
 
@@ -382,8 +384,8 @@ def subject_table(result: sb.BiasFit, tensor: sb.MentionTensor) -> pd.DataFrame:
     d = result.n_dimensions
     table = pd.DataFrame({f"a_{k + 1}": result.a[f"dim_{k + 1}"] for k in range(d)})
     table = table.assign(b=result.b, t=result.t, **{"e^2b": np.exp(2 * result.b), "e^t": np.exp(result.t)})
-    table["menciones"] = counts.sum(axis=(0, 2))
-    table["fraccion_neutras"] = counts[..., 1].sum(axis=0) / counts.sum(axis=(0, 2))
+    table["mentions"] = counts.sum(axis=(0, 2))
+    table["neutral_fraction"] = counts[..., 1].sum(axis=0) / counts.sum(axis=(0, 2))
     return table.rename(index=LABELS).sort_values("a_1")
 
 
@@ -394,13 +396,13 @@ def run(case: str, dimensions: int, restarts: int, seed: int) -> tuple[dict, str
     counts = tensor.counts
     k = tensor.n_subjects
     saturated = k <= dimensions + 1
-    print(f"{case} {dimensions}D: {tensor.n_outlets} medios x {k} candidatos, {tensor.n_mentions} menciones,"
-          f" {counts[..., 1].sum() / counts.sum():.1%} neutras{' (saturado)' if saturated else ''}")
+    print(f"{case} {dimensions}D: {tensor.n_outlets} outlets x {k} candidates, {tensor.n_mentions} mentions,"
+          f" {counts[..., 1].sum() / counts.sum():.1%} neutral{' (saturated)' if saturated else ''}")
     result = fit(tensor, restarts, seed, dimensions)
-    print(f"  Rango de pérdidas entre restarts (bloque de signo): {np.ptp(result.losses):.1e}")
+    print(f"  Spread of losses across restarts (sign block): {np.ptp(result.losses):.1e}")
     check_conventions(result)
 
-    print("  Candidato que más favorece cada medio (z_i . a_j):")
+    print("  Candidate each outlet favours most (z_i . a_j):")
     plot_favored(result, outdir / "Figure_favored.pdf")
     if dimensions == 1:
         plot_alignment_1d(result, outdir / "Figure_alignment.pdf")
@@ -414,37 +416,37 @@ def run(case: str, dimensions: int, restarts: int, seed: int) -> tuple[dict, str
     plot_validation(test, outdir / "Figure_validation.pdf")
 
     outlets, subjects = outlet_table(result, tensor), subject_table(result, tensor)
-    outlets.to_csv(outdir / "medios.csv")
-    subjects.to_csv(outdir / "candidatos.csv")
-    favored = outlets["candidato_favorecido"].value_counts()
+    outlets.to_csv(outdir / "outlets.csv")
+    subjects.to_csv(outdir / "candidates.csv")
+    favored = outlets["favored_candidate"].value_counts()
     summary = {
-        "caso": case,
-        "dimensiones": dimensions,
-        "medios": tensor.n_outlets,
-        "candidatos": k,
-        "saturado": saturated,
-        "menciones": tensor.n_mentions,
-        "fraccion_neutras": counts[..., 1].sum() / counts.sum(),
+        "case": case,
+        "dimensions": dimensions,
+        "outlets": tensor.n_outlets,
+        "candidates": k,
+        "saturated": saturated,
+        "mentions": tensor.n_mentions,
+        "neutral_fraction": counts[..., 1].sum() / counts.sum(),
         "xi0": result.xi0,
         "e^xi0": np.exp(result.xi0),
-        "log_likelihood_signo": result.log_likelihood_sign,
-        "log_likelihood_evaluativo": result.log_likelihood_evaluative,
-        "fraccion_varianza_eje_1": float(np.diag(result.z.to_numpy().T @ result.z.to_numpy())[0]),
-        "p_validacion": test[2],
-        **{f"medios_favorecen_{s}": int(favored.get(s, 0)) for s in subjects.index},
+        "log_likelihood_sign": result.log_likelihood_sign,
+        "log_likelihood_evaluative": result.log_likelihood_evaluative,
+        "variance_fraction_axis_1": float(np.diag(result.z.to_numpy().T @ result.z.to_numpy())[0]),
+        "p_validation": test[2],
+        **{f"outlets_favoring_{s}": int(favored.get(s, 0)) for s in subjects.index},
     }
-    pd.Series(summary).to_csv(outdir / "resumen.csv", header=False)
+    pd.Series(summary).to_csv(outdir / "summary.csv", header=False)
     print(f"  xi0 = {result.xi0:.3f}")
     print(subjects.round(3).to_string())
-    print(f"  Figuras y tablas en {outdir}\n")
+    print(f"  Figures and tables in {outdir}\n")
     section = (
         f"## {case}, {dimensions}D\n\n"
-        f"{tensor.n_outlets} medios x {k} candidatos, {tensor.n_mentions} menciones"
-        f" ({summary['fraccion_neutras']:.1%} neutras){', saturado' if saturated else ''}."
+        f"{tensor.n_outlets} outlets x {k} candidates, {tensor.n_mentions} mentions"
+        f" ({summary['neutral_fraction']:.1%} neutral){', saturated' if saturated else ''}."
         f" xi0 = {result.xi0:.3f} (e^xi0 = {np.exp(result.xi0):.3f})."
-        f" Validación oficialismo/oposición: p = {test[2]:.4f}.\n\n"
-        f"### Candidatos\n\n{markdown_table(subjects)}\n\n### Medios (ordenados por z_1)\n\n"
-        f"{markdown_table(outlets.drop(columns=[c for c in outlets.columns if c.startswith('afinidad_')]))}\n\n"
+        f" Government/opposition validation: p = {test[2]:.4f}.\n\n"
+        f"### Candidates\n\n{markdown_table(subjects)}\n\n### Outlets (sorted by z_1)\n\n"
+        f"{markdown_table(outlets.drop(columns=[c for c in outlets.columns if c.startswith('affinity_')]))}\n\n"
     )
     return summary, section
 
@@ -465,16 +467,16 @@ def main() -> None:
                 summaries.append(summary)
                 sections.append(section)
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    path = OUTPUT / "parametros.md"
+    path = OUTPUT / "parameters.md"
     path.write_text(
-        "# Parámetros inferidos, Argentina 2023\n\n"
-        "Modelo: q_ij = a_j . z_i + b_j + v_i (signo) y xi_ij = xi0 + u_i + t_j (evaluativo).\n"
-        "Convenciones: sum(z) = sum(a) = sum(v) = sum(u) = sum(t) = 0, sum|z|^2 = 1, z^T z diagonal"
-        " y decreciente, Página/12 con z_1 < 0.\n\n" + "".join(sections)
+        "# Inferred parameters, Argentina 2023\n\n"
+        "Model: q_ij = a_j . z_i + b_j + v_i (sign) and xi_ij = xi0 + u_i + t_j (evaluative).\n"
+        "Conventions: sum(z) = sum(a) = sum(v) = sum(u) = sum(t) = 0, sum|z|^2 = 1, z^T z diagonal"
+        " and decreasing, Página/12 with z_1 < 0.\n\n" + "".join(sections)
     )
-    print("Resumen:")
-    print(pd.DataFrame(summaries).set_index(["caso", "dimensiones"]).T.to_string(float_format=lambda x: f"{x:.4g}"))
-    print(f"\nTodos los parámetros en {path}")
+    print("Summary:")
+    print(pd.DataFrame(summaries).set_index(["case", "dimensions"]).T.to_string(float_format=lambda x: f"{x:.4g}"))
+    print(f"\nAll parameters in {path}")
 
 
 if __name__ == "__main__":

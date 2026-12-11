@@ -1,10 +1,9 @@
-"""Datos y constantes compartidos por los scripts de EE.UU. (2016, 2020, 2024).
+"""Data and constants shared by the US scripts (2016, 2020, 2024).
 
-Lee ``data/DataUS/data<año>.csv``: una fila por medio, columnas
-``<candidato>_<sentimiento>`` más la clasificación de Media Bias / Fact
-Check. El medio de referencia para el signo (Breitbart, presente los tres
-años) queda con z > 0, de modo que los candidatos republicanos tienen a > 0
-y los demócratas a < 0.
+Reads ``data/DataUS/data<year>.csv``: one row per outlet, with columns
+``<candidate>_<sentiment>`` plus the Media Bias / Fact Check rating. The
+sign reference outlet (Breitbart, present in all three years) gets z > 0, so
+that Republican candidates have a > 0 and Democratic candidates a < 0.
 """
 
 from pathlib import Path
@@ -18,8 +17,8 @@ DATA_DIR = ROOT / "data" / "DataUS"
 OUTPUT = ROOT / "script" / "output"
 YEARS = (2016, 2020, 2024)
 
-# Con la tolerancia por defecto de fit (1e-6) L-BFGS-B se detiene antes del
-# óptimo y los restarts difieren levemente; con 1e-14 coinciden (|Δz| < 1e-6).
+# With fit's default tolerance (1e-6) L-BFGS-B stops short of the optimum and
+# the restarts differ slightly; with 1e-14 they agree (|Δz| < 1e-6).
 TOL = 1e-14
 
 SIGN_REFERENCE = "Breitbart"
@@ -40,7 +39,7 @@ COLORS = {
 
 
 def load(year: int) -> tuple[sb.MentionTensor, pd.DataFrame]:
-    """Tensor de menciones y tabla MB/FC (indexada por medio) de un año."""
+    """Mention tensor and MB/FC table (indexed by outlet) for one year."""
     df = pd.read_csv(DATA_DIR / f"data{year}.csv").rename(columns={"page_name": "outlet"})
     count_columns = [c for c in df.columns if c.rsplit("_", 1)[-1] in SENTIMENTS]
     long = df.melt(id_vars="outlet", value_vars=count_columns, value_name="amount_of_mentions")

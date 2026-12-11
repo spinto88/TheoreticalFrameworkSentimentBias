@@ -1,15 +1,16 @@
-"""Figura de validación de Argentina para el texto principal: dos paneles.
+"""Argentine validation figure for the main text: two panels.
 
-Izquierda, el ballotage en 1D; derecha, las generales en 2D. Cada panel es
-la distribución nula exacta (todos los repartos de las etiquetas oficialismo/oposición del DNR 2023)
-de la distancia media entre los perfiles de afinidad de los medios con la
-misma etiqueta, con el valor observado en rojo. Es el mismo test que
-``arg_analysis.validation``, que no depende de las convenciones.
+Left, the runoff in 1D; right, the general election in 2D. Each panel is the
+exact null distribution (every assignment of the government/opposition labels
+of the DNR 2023) of the mean distance between the affinity profiles of
+outlets with the same label, with the observed value in red. It is the same
+test as ``arg_analysis.validation``, which does not depend on the
+conventions.
 
-Uso:
+Usage:
     python script/arg_figure_validation.py
 
-Salida: script/output/arg/Figure_validation_main.pdf
+Output: script/output/arg/Figure_validation_main.pdf
 """
 
 import matplotlib
@@ -20,7 +21,7 @@ import numpy as np
 
 from arg_analysis import OUTPUT, fit, load, validation
 
-PANELS = [("ballotage", 1, "Runoff, 1D"), ("generales", 2, "First round, 2D")]
+PANELS = [("runoff", 1, "Runoff, 1D"), ("general", 2, "First round, 2D")]
 
 
 def main() -> None:
@@ -42,7 +43,7 @@ def main() -> None:
     fig.tight_layout()
     path = OUTPUT / "Figure_validation_main.pdf"
     fig.savefig(path)
-    print(f"Figura en {path}")
+    print(f"Figure saved to {path}")
 
 
 if __name__ == "__main__":

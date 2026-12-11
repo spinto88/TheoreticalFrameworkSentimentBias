@@ -1,40 +1,41 @@
-"""Argentina 2023: cómo cambia, de elección en elección, el candidato que favorece cada medio.
+"""Argentina 2023: how the candidate each outlet favours changes from one election to the next.
 
-Diagrama de flujo (Sankey) entre las tres instancias, con los ajustes 2D de
-``arg_analysis.py`` (que hay que correr antes):
+Flow (Sankey) diagram across the three elections, with the 2D fits of
+``arg_analysis.py`` (which must be run first):
 
-    PASO (5 candidatos) -> generales (3) -> ballotage (2)
+    primary (5 candidates) -> general (3) -> runoff (2)
 
-En cada instancia, cada medio se asigna al candidato con el que tiene mayor
-afinidad, argmax_j z_i . a_j = q_ij - <q_.j> - v_i: el que trata mejor que el
-medio promedio, más allá de su tono. Las bandas unen las asignaciones de un
-mismo medio en dos instancias consecutivas, con un ancho proporcional a la
-cantidad de medios.
+In each election, each outlet is assigned to the candidate it has the
+highest affinity with, argmax_j z_i . a_j = q_ij - <q_.j> - v_i: the one it
+treats better than the average outlet does, beyond its tone. The bands join
+the assignments of the same outlet in two consecutive elections, with a
+width proportional to the number of outlets.
 
-Dos advertencias para leerlo:
+Two caveats for reading it:
 
-- La asignación es relativa: las afinidades de cada medio suman cero, así
-  que todo medio favorece a alguien, aunque sea por muy poco. Los medios con
-  afinidad máxima chica pueden cambiar de candidato por ruido (en generales
-  2D, el 66-86 % de las asignaciones se conserva al submuestrear).
-- El ballotage en 2D está sobreparametrizado (dos candidatos, sum(a) = 0):
-  sólo una dirección del plano tiene información, y sus afinidades
-  coinciden con las del ajuste 1D (correlación 0.997).
+- The assignment is relative: the affinities of each outlet sum to zero, so
+  every outlet favours someone, even if only slightly. Outlets with a small
+  maximum affinity may switch candidate because of noise (in the 2D general
+  election, 66-86 % of the assignments survive subsampling).
+- The 2D runoff is overparametrised (two candidates, sum(a) = 0): only one
+  direction of the plane carries information, and its affinities match
+  those of the 1D fit (correlation 0.997).
 
-Versión pesada (``Figure_sankey_weighted.pdf``): cada medio pesa, en cada
-instancia, su distancia a la frontera entre candidatos, la diferencia entre
-su mayor afinidad y la segunda, normalizada por la máxima de esa instancia
-(los ajustes tienen escalas distintas). Un medio casi empatado entre dos
-candidatos pesa casi cero. Como el peso de un medio cambia de una instancia a
-otra, cada banda tiene un ancho a la salida (la suma de los pesos de sus
-medios en la instancia de origen) y otro a la llegada (en la de destino), y
-el alto de cada nodo es la suma de los pesos de sus medios.
+Weighted version (``Figure_sankey_weighted.pdf``): in each election, each
+outlet is weighted by its distance to the frontier between candidates, the
+difference between its largest and second-largest affinities, normalised by
+the largest in that election (the fits have different scales). An outlet
+almost tied between two candidates weighs almost nothing. Since the weight
+of an outlet changes from one election to the next, each band has one width
+at its start (the summed weights of its outlets in the source election) and
+another at its end (in the target election), and the height of each node is
+the summed weight of its outlets.
 
-Guarda en ``script/output/arg/sankey/``: ``Figure_sankey.pdf``,
-``Figure_sankey_weighted.pdf`` y ``asignaciones.csv`` (candidato favorecido y
-peso por medio en cada instancia).
+Writes to ``script/output/arg/sankey/``: ``Figure_sankey.pdf``,
+``Figure_sankey_weighted.pdf`` and ``assignments.csv`` (favoured candidate
+and weight per outlet in each election).
 
-Uso (desde cualquier directorio, con el virtualenv activado):
+Usage (from any directory, with the virtual environment activated):
 
     python script/arg_sankey.py
 """
@@ -52,30 +53,30 @@ from matplotlib.path import Path as MplPath
 
 from arg_analysis import COLORS, LABELS, OUTPUT, case_dir
 
-STAGES = [("paso", "PASO\n(Aug 13)"), ("generales", "General election\n(Oct 22)"), ("ballotage", "Runoff\n(Nov 19)")]
-ORDER = ["massa", "grabois", "milei", "bullrich", "larreta"]  # de arriba hacia abajo
+STAGES = [("primary", "PASO\n(Aug 13)"), ("general", "General election\n(Oct 22)"), ("runoff", "Runoff\n(Nov 19)")]
+ORDER = ["massa", "grabois", "milei", "bullrich", "larreta"]  # from top to bottom
 NODE_WIDTH = 0.12
-GAP = 1.2  # medios de separación entre nodos
+GAP = 1.2  # gap between nodes, in outlets
 
 
 def assignments() -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Candidato favorecido por cada medio en cada instancia, y su peso (distancia a la frontera)."""
+    """Candidate favoured by each outlet in each election, and its weight (distance to the frontier)."""
     names = {v: k for k, v in LABELS.items()}
     favored, weights = {}, {}
     for case, _ in STAGES:
-        path = case_dir(case, 2) / "medios.csv"
+        path = case_dir(case, 2) / "outlets.csv"
         if not path.exists():
-            raise SystemExit(f"Falta {path}: correr antes script/arg_analysis.py")
+            raise SystemExit(f"Missing {path}: run script/arg_analysis.py first")
         table = pd.read_csv(path, index_col=0)
-        favored[case] = table["candidato_favorecido"].map(names)
-        affinities = np.sort(table.filter(like="afinidad_").to_numpy(), axis=1)
+        favored[case] = table["favored_candidate"].map(names)
+        affinities = np.sort(table.filter(like="affinity_").to_numpy(), axis=1)
         margin = affinities[:, -1] - affinities[:, -2]
         weights[case] = pd.Series(margin / margin.max(), index=table.index)
     return pd.DataFrame(favored), pd.DataFrame(weights)
 
 
 def node_positions(sizes: pd.Series, gap: float) -> dict[str, tuple[float, float]]:
-    """(base, alto) de cada nodo de una columna, apilados de arriba hacia abajo."""
+    """(base, height) of each node of a column, stacked from top to bottom."""
     positions, top = {}, 0.0
     for subject in [s for s in ORDER if s in sizes.index]:
         positions[subject] = (top - sizes[subject], sizes[subject])
@@ -84,7 +85,7 @@ def node_positions(sizes: pd.Series, gap: float) -> dict[str, tuple[float, float
 
 
 def band(ax, x0, y0, h0, x1, y1, h1, color) -> None:
-    """Banda curva desde (x0, y0) con ancho h0 hasta (x1, y1) con ancho h1; y es la base de la banda."""
+    """Curved band from (x0, y0) with width h0 to (x1, y1) with width h1; y is the base of the band."""
     xm = (x0 + x1) / 2
     vertices = [(x0, y0), (xm, y0), (xm, y1), (x1, y1), (x1, y1 + h1),
                 (xm, y1 + h1), (xm, y0 + h0), (x0, y0 + h0), (x0, y0)]
@@ -94,10 +95,10 @@ def band(ax, x0, y0, h0, x1, y1, h1, color) -> None:
 
 
 def plot(favored: pd.DataFrame, weights: pd.DataFrame, path, weighted: bool) -> None:
-    """Sankey entre instancias; con ``weighted``, cada medio pesa su distancia a la frontera."""
+    """Sankey across elections; with ``weighted``, each outlet is weighted by its distance to the frontier."""
     if not weighted:
         weights = pd.DataFrame(1.0, index=favored.index, columns=favored.columns)
-    gap = GAP * weights.sum().max() / len(favored)  # la misma separación relativa en las dos versiones
+    gap = GAP * weights.sum().max() / len(favored)  # the same relative gap in both versions
     fig, ax = plt.subplots(figsize=(8, 5.5), dpi=300)
     columns = [case for case, _ in STAGES]
     positions = {case: node_positions(weights[case].groupby(favored[case]).sum(), gap) for case in columns}
@@ -105,8 +106,8 @@ def plot(favored: pd.DataFrame, weights: pd.DataFrame, path, weighted: bool) -> 
     for x, (left, right) in enumerate(zip(columns, columns[1:])):
         pairs = favored[[left, right]].assign(w_left=weights[left], w_right=weights[right])
         flows = pairs.groupby([left, right])[["w_left", "w_right"]].sum()
-        # Cada nodo se llena de arriba hacia abajo: las salidas ordenadas por destino y
-        # las llegadas por origen, para que las bandas no se crucen dentro de un nodo.
+        # Each node fills from top to bottom: outflows sorted by target and inflows
+        # by source, so that the bands do not cross inside a node.
         out_base = {s: b + h for s, (b, h) in positions[left].items()}
         in_base = {s: b + h for s, (b, h) in positions[right].items()}
         starts, ends = {}, {}
@@ -160,18 +161,18 @@ def main() -> None:
     favored, weights = assignments()
     titles = {case: title.split("\n")[0] for case, title in STAGES}
     table = favored.apply(lambda c: c.map(LABELS)).rename(columns=titles).join(
-        weights.round(3).rename(columns=lambda c: f"peso {titles[c]}"))
-    table.to_csv(outdir / "asignaciones.csv")
-    for left, right in [("paso", "generales"), ("generales", "ballotage")]:
+        weights.round(3).rename(columns=lambda c: f"weight {titles[c]}"))
+    table.to_csv(outdir / "assignments.csv")
+    for left, right in [("primary", "general"), ("general", "runoff")]:
         pairs = favored[[left, right]].assign(w_left=weights[left], w_right=weights[right])
-        flows = pairs.groupby([left, right]).agg(medios=("w_left", "size"), peso_origen=("w_left", "sum"),
-                                                 peso_destino=("w_right", "sum")).rename(index=LABELS)
+        flows = pairs.groupby([left, right]).agg(outlets=("w_left", "size"), source_weight=("w_left", "sum"),
+                                                 target_weight=("w_right", "sum")).rename(index=LABELS)
         print(f"{left} -> {right}:")
         print(flows.round(2).to_string())
         print()
     plot(favored, weights, outdir / "Figure_sankey.pdf", weighted=False)
     plot(favored, weights, outdir / "Figure_sankey_weighted.pdf", weighted=True)
-    print(f"Figuras y tabla en {outdir}")
+    print(f"Figures and table in {outdir}")
 
 
 if __name__ == "__main__":

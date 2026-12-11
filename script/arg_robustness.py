@@ -1,25 +1,25 @@
-"""Robustez del ajuste 2D de Argentina 2023 con el modelo definitivo del paper.
+"""Robustness of the 2D fit of Argentina 2023 (general election).
 
-Usa el mismo ajuste que ``arg_analysis.py`` (2D, con tono por medio) y mide:
+Uses the same fit as ``arg_analysis.py`` (2D, with outlet tone) and measures:
 
-1. Inicialización: ``--n-inits`` ajustes de un restart cada uno, comparados
-   con la referencia (q_ij y z_i).
-2. Submuestreo: ``--n-subsamples`` submuestras por cada fracción en
-   ``--fractions`` (sb.thin, hipergeométrica multivariada), midiendo
-   - orden de los b_j;
-   - asignación de cada medio al candidato que favorece más que el medio
-     promedio, más allá de su tono, argmax_j z_i . a_j, y entre qué
-     candidatos cambia;
-   - bloque evaluativo: Spearman de u con la referencia y orden de los t_j.
+1. Initialisation: ``--n-inits`` single-restart fits, compared with the
+   reference (q_ij and z_i).
+2. Subsampling: ``--n-subsamples`` subsamples for each fraction in
+   ``--fractions`` (sb.thin, multivariate hypergeometric), measuring
+   - the order of the b_j;
+   - the assignment of each outlet to the candidate it favours more than
+     the average outlet, beyond its tone, argmax_j z_i . a_j, and between
+     which candidates it changes;
+   - evaluative block: Spearman of u with the reference and order of the t_j.
 
-No se miden los ángulos entre los a_j: con tono, sum(a) = 0 fuerza la
-geometría de los tres candidatos.
+The angles between the a_j are not measured: with the tone, sum(a) = 0
+forces the geometry of the three candidates.
 
-Al final imprime cada afirmación con PASA/FALLA y guarda las métricas por
-submuestra en ``script/output/arg/generales/2d/robustness.csv``.
+At the end it prints each claim with PASS/FAIL and writes the metrics of
+every subsample to ``script/output/arg/general/2d/robustness.csv``.
 
-Uso (desde cualquier directorio, con el virtualenv activado; tarda unos
-minutos):
+Usage (from any directory, with the virtual environment activated; takes a
+few minutes):
 
     python script/arg_robustness.py
 """
@@ -34,11 +34,11 @@ from scipy.stats import spearmanr
 import sentiment_bias as sb
 from arg_analysis import DATA, LABELS, affinity, case_dir, fit
 
-OUTDIR = case_dir("generales", 2)
+OUTDIR = case_dir("general", 2)
 
 
 def assignment(result: sb.BiasFit) -> np.ndarray:
-    """Candidato que cada medio favorece más que el medio promedio, más allá de su tono."""
+    """Candidate each outlet favours more than the average outlet, beyond its tone."""
     return affinity(result).idxmax(axis=1).to_numpy()
 
 
@@ -47,13 +47,13 @@ def order(values: pd.Series) -> tuple[str, ...]:
 
 
 def check(label: str, ok: bool, detail: str) -> bool:
-    print(f"  [{'PASA ' if ok else 'FALLA'}] {label}: {detail}")
+    print(f"  [{'PASS' if ok else 'FAIL'}] {label}: {detail}")
     return ok
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--restarts", type=int, default=10, help="restarts del ajuste de referencia")
+    parser.add_argument("--restarts", type=int, default=10, help="restarts of the reference fit")
     parser.add_argument("--n-inits", type=int, default=15)
     parser.add_argument("--n-subsamples", type=int, default=20)
     parser.add_argument("--subsample-restarts", type=int, default=5)
@@ -63,15 +63,15 @@ def main() -> None:
     OUTDIR.mkdir(parents=True, exist_ok=True)
 
     tensor = sb.read_json(DATA)
-    print(f"{tensor.n_outlets} medios x {tensor.n_subjects} candidatos, {tensor.n_mentions} menciones")
+    print(f"{tensor.n_outlets} outlets x {tensor.n_subjects} candidates, {tensor.n_mentions} mentions")
     ref = fit(tensor, args.restarts, args.seed)
     ref_z, ref_q = ref.z.to_numpy(), ref.log_odds().to_numpy()
     ref_b, ref_t, ref_assign = order(ref.b), order(ref.t), assignment(ref)
-    print(f"Referencia: orden de b {' < '.join(LABELS[s] for s in ref_b)}")
-    print(f"            orden de t {' < '.join(LABELS[s] for s in ref_t)}")
-    print(f"            medios por candidato { {LABELS[s]: int((ref_assign == s).sum()) for s in ref.a.index} }")
+    print(f"Reference: order of b {' < '.join(LABELS[s] for s in ref_b)}")
+    print(f"           order of t {' < '.join(LABELS[s] for s in ref_t)}")
+    print(f"           outlets per candidate { {LABELS[s]: int((ref_assign == s).sum()) for s in ref.a.index} }")
 
-    print(f"\n1. Inicialización: {args.n_inits} ajustes de un restart cada uno")
+    print(f"\n1. Initialisation: {args.n_inits} single-restart fits")
     inits = [fit(tensor, 1, 1000 + s) for s in range(args.n_inits)]
     init_dz = max(np.abs(r.z.to_numpy() - ref_z).max() for r in inits)
     init_dq = max(np.abs(r.log_odds().to_numpy() - ref_q).max() for r in inits)
@@ -80,7 +80,7 @@ def main() -> None:
     rows = []
     swaps: dict[float, collections.Counter] = {}
     for fraction in args.fractions:
-        print(f"\n2. Submuestreo al {fraction:.0%}: {args.n_subsamples} submuestras")
+        print(f"\n2. Subsampling to {fraction:.0%}: {args.n_subsamples} subsamples")
         swaps[fraction] = collections.Counter()
         for s in range(args.n_subsamples):
             sub = fit(sb.thin(tensor, fraction, seed=s), args.subsample_restarts, s)
@@ -97,14 +97,14 @@ def main() -> None:
                 "t_order_preserved": order(sub.t) == ref_t,
             })
         df = pd.DataFrame([r for r in rows if r["fraction"] == fraction])
-        print(f"   orden de b preservado      {df['b_order_preserved'].mean():.0%} de las submuestras")
-        print(f"   asignación coincidente     media {df['assignment_agreement'].mean():.0%}"
-              f"  rango {df['assignment_agreement'].min():.0%}–{df['assignment_agreement'].max():.0%}")
+        print(f"   order of b preserved       {df['b_order_preserved'].mean():.0%} of the subsamples")
+        print(f"   matching assignment        mean {df['assignment_agreement'].mean():.0%}"
+              f"  range {df['assignment_agreement'].min():.0%}–{df['assignment_agreement'].max():.0%}")
         total = sum(swaps[fraction].values())
-        detail = ", ".join(f"{k} {v / total:.0%}" for k, v in swaps[fraction].most_common()) if total else "sin cambios"
-        print(f"   cambios de asignación      {detail}")
-        print(f"   Spearman de u con la ref.  mediana {df['u_spearman'].median():.3f}  mínimo {df['u_spearman'].min():.3f}")
-        print(f"   orden de t preservado      {df['t_order_preserved'].mean():.0%} de las submuestras")
+        detail = ", ".join(f"{k} {v / total:.0%}" for k, v in swaps[fraction].most_common()) if total else "no changes"
+        print(f"   assignment changes         {detail}")
+        print(f"   Spearman of u with ref.    median {df['u_spearman'].median():.3f}  min {df['u_spearman'].min():.3f}")
+        print(f"   order of t preserved       {df['t_order_preserved'].mean():.0%} of the subsamples")
 
     results = pd.DataFrame(rows)
     path = OUTDIR / "robustness.csv"
@@ -113,20 +113,20 @@ def main() -> None:
     pair_bm = f"{LABELS['bullrich']}-{LABELS['milei']}"
     all_swaps = sum(swaps.values(), collections.Counter())
     bm_share = all_swaps[pair_bm] / max(sum(all_swaps.values()), 1)
-    print("\nVerificaciones:")
+    print("\nChecks:")
     ok = [
-        check("todas las inicializaciones convergen a la misma solución", init_dq < 1e-4,
-              f"max|Δq| = {init_dq:.1e} (umbral 1e-4)"),
-        check("el orden de b se preserva en casi toda submuestra", results["b_order_preserved"].mean() >= 0.95,
-              f"{results['b_order_preserved'].mean():.0%} de las submuestras"),
-        check("el par con más cambios de asignación es Bullrich-Milei",
-              bool(all_swaps) and all_swaps.most_common(1)[0][0] == pair_bm, f"{bm_share:.0%} de los cambios"),
-        check("el orden de t se preserva en toda submuestra", bool(results["t_order_preserved"].all()),
-              f"{results['t_order_preserved'].mean():.0%} de las submuestras"),
-        check("el ranking de u es estable (Spearman > 0.9 en toda submuestra)",
-              bool((results["u_spearman"] > 0.9).all()), f"mínimo {results['u_spearman'].min():.3f}"),
+        check("every initialisation converges to the same solution", init_dq < 1e-4,
+              f"max|Δq| = {init_dq:.1e} (threshold 1e-4)"),
+        check("the order of b is preserved in almost every subsample", results["b_order_preserved"].mean() >= 0.95,
+              f"{results['b_order_preserved'].mean():.0%} of the subsamples"),
+        check("the pair with the most assignment changes is Bullrich-Milei",
+              bool(all_swaps) and all_swaps.most_common(1)[0][0] == pair_bm, f"{bm_share:.0%} of the changes"),
+        check("the order of t is preserved in every subsample", bool(results["t_order_preserved"].all()),
+              f"{results['t_order_preserved'].mean():.0%} of the subsamples"),
+        check("the ranking of u is stable (Spearman > 0.9 in every subsample)",
+              bool((results["u_spearman"] > 0.9).all()), f"min {results['u_spearman'].min():.3f}"),
     ]
-    print(f"\n{sum(ok)}/{len(ok)} verificaciones pasan. Métricas por submuestra en {path}")
+    print(f"\n{sum(ok)}/{len(ok)} checks pass. Metrics per subsample in {path}")
 
 
 if __name__ == "__main__":
