@@ -11,8 +11,8 @@ Two DataFrame layouts are supported:
   ``positive`` columns. This is the tensor with its last axis unrolled, so it
   round-trips losslessly.
 - **long** — one row per (outlet, subject, sentiment), with ``mention_type``
-  and ``amount_of_mentions`` columns. This is what ``data/input.csv`` holds
-  and what the HTTP API receives.
+  and ``amount_of_mentions`` columns. This is the layout of
+  ``data/DataSample/input.json``.
 """
 
 import json
@@ -240,9 +240,9 @@ def from_records(records: Iterable[Mapping[str, Any] | Any]) -> MentionTensor:
     """Build a tensor from mention records (dicts or objects with attributes).
 
     Each record must expose ``outlet``, ``subject``, ``mention_type`` and
-    ``amount_of_mentions``, either as mapping keys or as attributes. This is
-    what lets the HTTP layer pass Pydantic ``Mention`` objects straight in
-    without the core ever importing Pydantic.
+    ``amount_of_mentions``, either as mapping keys or as attributes, so
+    objects from other libraries (e.g. Pydantic models) can be passed in
+    directly.
 
     Args:
         records: Iterable of mention records.
@@ -330,7 +330,7 @@ def read_csv(
 def read_json(path: str | Path) -> MentionTensor:
     """Read mention counts from a JSON file.
 
-    Accepts either the API's ``{"data": [...]}`` envelope or a bare list of
+    Accepts either a ``{"data": [...]}`` envelope or a bare list of
     mention records.
 
     Args:

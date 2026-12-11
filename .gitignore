@@ -11,14 +11,13 @@ env/
 .venv/
 venv/
 
-# Runtime del servidor
-server.pid
-server.log
+# Salidas de los scripts (se regeneran)
+script/output/
 
 # Notebooks
 .ipynb_checkpoints/
 
-# Locks de ofimática (Paper/)
+# Locks de ofimática
 .~lock.*#
 
 # Claude Code

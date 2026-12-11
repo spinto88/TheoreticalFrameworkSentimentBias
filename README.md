@@ -1,23 +1,13 @@
 # Sentiment Bias
 
-A Python package for estimating latent sentiment bias in media coverage.  Given a dataset of
-mention counts broken down by outlet, subject, and sentiment polarity, the model infers a set of
-parameters that explain how each outlet's editorial slant interacts with each subject's intrinsic
-reception.
+A Python package for estimating latent sentiment bias in media coverage, with the scripts that
+reproduce the figures of the paper.  Given a dataset of mention counts broken down by outlet,
+subject, and sentiment polarity, the model infers a set of parameters that explain how each
+outlet's editorial slant interacts with each subject's intrinsic reception.
 
-There are **two independent ways to use this**, and you only need to set up the one you want:
-
-|  | What you install | What you get |
-|---|---|---|
-| **[The Python package](#using-the-python-package)** | `pip install -e .` | `import sentiment_bias` from any notebook or script. numpy, scipy and pandas only — nothing runs in the background, no localhost, no web stack. **This is all most people need.** |
-| **[The web service](#running-the-web-service)** | `pip install -e ".[api]"` | A FastAPI server with a browser interface, for running the model without writing Python and for sharing it with people who don't. |
-
-The service is built on top of the package, so the model behaves identically either way.  The
-sections below are self-contained: each starts with its own install step, and you can skip the
-other one entirely.
-
-Requires Python 3.10 or newer.  The package is **not** on PyPI — you install it from a clone of
-this repository.
+It depends only on numpy, scipy and pandas.  Requires Python 3.10 or newer.  The package is
+**not** on PyPI — you install it from a clone of this repository into a virtual environment
+([Install](#install)).
 
 ---
 
@@ -109,7 +99,7 @@ Outlets and subjects are ordered alphabetically, and this ordering determines th
 
 ### Long layout
 
-One row per sentiment.  This is what `data/input.csv` holds and what the HTTP API receives.
+One row per sentiment.
 
 ```
 outlet,subject,mention_type,amount_of_mentions
@@ -119,7 +109,7 @@ FoxNews,Economy,negative,9
 FoxNews,Politics,positive,7
 ```
 
-The JSON equivalent wraps the same records in a `data` key:
+The JSON equivalent wraps the same records in a `data` key (a bare list of records is also accepted); `data/DataSample/input.json` is a complete example:
 
 ```json
 {
@@ -142,12 +132,11 @@ FoxNews,Economy,9,0,0
 
 ---
 
-# Using the Python package
+# Using the package
 
 ## Install
 
-Nothing else needs to be running.  This installs the model and its three dependencies — numpy,
-scipy and pandas — and no web stack at all:
+This installs the model and its three dependencies — numpy, scipy and pandas:
 
 ```bash
 git clone <repository-url>
@@ -203,7 +192,7 @@ can be deleted.
 ```python
 import sentiment_bias as sb
 
-tensor = sb.read_csv("data/input.csv")      # or read_json(...), or a DataFrame
+tensor = sb.read_json("data/DataSample/input.json")   # or read_csv(...), or a DataFrame
 fit = sb.fit(tensor, n_dimensions=1, n_restarts=10, seed=0)
 
 fit.z            # outlet bias, DataFrame indexed by outlet, one column per dimension
@@ -281,7 +270,7 @@ Dispersion is the one thing this gauge cannot carry: `sum(z²) = 1` by construct
 
 The model above cannot represent mostly-neutral coverage: with `P(c) ∝ exp(q c)` the neutral share is `1 / (e^q + 1 + e^-q) ≤ 1/3`, with equality only at `q = 0`. Worse, an outlet that writes descriptively has a small net sentiment, so its `q` — and hence its `z` — is pulled towards zero even when its positive/negative ratio is lopsided. `z` ends up mixing *how biased* an outlet is with *how opinionated* its style is.
 
-`fit_neutral` / `simulate_neutral` implement the extension in `neutros_extension.md`, alongside the original model rather than replacing it. Adding the second-moment constraint and reparametrising factorises each cell into two independent binomials:
+`fit_neutral` / `simulate_neutral` implement this extension (derived in the paper) alongside the original model rather than replacing it. Adding the second-moment constraint and reparametrising factorises each cell into two independent binomials:
 
 ```
 n_eval ~ Bin(n,      expit(eta_ij))    eta_ij = eta0 + u[i] + t[j]       evaluative vs. neutral
@@ -307,7 +296,7 @@ tensor = sb.simulate_neutral(z, a, b, eta0, u, t, n_mentions=100, seed=0)
 
 The two blocks share no parameters and are maximised separately:
 
-- **Sign block** — same L2 penalty, `[-5, 5]` box, restarts and `canonicalize` as `fit`. So the identifiability story above carries over unchanged: the residual ambiguity is `O(D)` and the reported gauge is the same (`sum(z) = 0`, principal axes, `sum(z²) = 1`). This deliberately differs from the convention sketched in `neutros_extension.md` §5 (whitening `Z` and diagonalising `AᵀA`), which would destroy the identified eigenvalue ratios of `zᵀz`.
+- **Sign block** — same L2 penalty, `[-5, 5]` box, restarts and `canonicalize` as `fit`. So the identifiability story above carries over unchanged: the residual ambiguity is `O(D)` and the reported gauge is the same (`sum(z) = 0`, principal axes, `sum(z²) = 1`). Whitening `Z` and diagonalising `AᵀA` instead would destroy the identified eigenvalue ratios of `zᵀz`.
 - **Evaluative block** — concave, so one run suffices. Its only degeneracy is additive (`u → u + c`, `η₀ → η₀ − c`, likewise `t`), fixed by `sum(u) = sum(t) = 0`. `u` and `t` carry the L2 penalty but `η₀` does not, which makes the penalised optimum satisfy those constraints on its own — so unlike the sign block, centring does not move the solution off the optimum.
 
 `nfit.log_likelihood` (the sum of `log_likelihood_sign` and `log_likelihood_evaluative`) omits the same multinomial coefficient as `BiasFit.log_likelihood`, so the two models can be compared on the same data. The original model is the special case `eta_ij = log(2 cosh q_ij)`.
@@ -326,7 +315,11 @@ With `k <= D + 1` subjects the sign block becomes saturated — one parameter pe
 
 On synthetic data with 64% neutral mentions (30 outlets, 5 subjects, ~150 mentions per cell), `fit_neutral` recovered `z` with correlation 0.993 against the truth and `u`, `t` with 0.994 and 0.999; `fit` on the same counts reached 0.848 for `z`, and its log-likelihood was lower by ~7360.
 
-## Public API
+### Prior scale
+
+Both blocks carry a Gaussian prior of standard deviation 1 on every parameter except `eta0` — the L2 penalty above, and the model of the paper.  `fit_neutral(..., prior_scale=σ)` changes its width, and `prior_scale=None` makes it flat (bounded only by the `[-5, 5]` box); this is what the prior-sensitivity analysis uses.  With a flat prior, cells with no mentions of one sign push `q` to the box bounds.
+
+## What the package exports
 
 | Name | Purpose |
 |---|---|
@@ -343,180 +336,45 @@ On synthetic data with 64% neutral mentions (30 outlets, 5 subjects, ~150 mentio
 
 ---
 
-# Running the web service
+# Reproducing the paper's figures
 
-Everything from here down is optional.  Skip it if you only want the package.
-
-## Install
-
-The `api` extra adds FastAPI and uvicorn **on top of** the package, so this one install gives you
-both — you do not need to install the package separately first:
+`script/` holds one script per analysis of the paper.  They need matplotlib on top of the package:
 
 ```bash
-git clone <repository-url>
-cd TheoreticalFrameworkSentimentBias
-
-python3 -m venv .venv
-source .venv/bin/activate
-
-pip install -e ".[api]"
+pip install -e ".[scripts]"
 ```
 
-If you already have a plain `pip install -e .` environment, just re-run it with the extra; pip
-adds the missing pieces in place.  Editable mode applies here too, and the frontend needs even
-less — its files are served straight from `src/`, so a page reload picks up any edit.
+and read the data in `data/`:
 
-## Start the server
+| Folder | Content |
+|---|---|
+| `data/DataUS/data<year>.csv` | United States, 2016, 2020 and 2024: mentions of the two main candidates per Facebook page |
+| `data/DataArg/*.json` | Argentina, 2023: primaries (`paso`), general election (`generales`) and run-off (`ballotage`) |
+| `data/DataSample/input.json` | a small example in the long JSON layout |
 
-The virtual environment must be **activated**: `run.sh` calls the `sentiment-bias-api` console
-script, which lives inside it and is not on your `PATH` otherwise.
+Run them from the repository root.  Every output goes to `script/output/` (not versioned):
+
+| Script | What it produces |
+|---|---|
+| `us_analysis.py` | United States: fitted parameters, Figs. 2–3 and the outlet, candidate, alignment and validation figures of the SM |
+| `us_robustness.py` | United States: robustness to subsampling (SM) |
+| `us_prior_sensitivity.py` | United States: sensitivity to the width of the Gaussian prior (SM) |
+| `arg_analysis.py` | Argentina: fitted parameters and figures for the three elections; **run before the other `arg_*` scripts** |
+| `arg_figure_validation.py` | Argentina: validation figure of the main text |
+| `arg_dimensions.py` | Argentina: how many latent dimensions the data support |
+| `arg_robustness.py` | Argentina: robustness of the 2D fit to subsampling |
+| `arg_sankey.py`, `arg_support.py` | Argentina: favoured candidate and media support across rounds |
+| `synthetic_recovery.py` | Appendix A: parameter recovery from synthetic data |
+| `figure1_schema.py`, `figure1_model.py` | Fig. 1: schematic of the model |
+| `sentiment_validation.py` | SM: confusion matrices of the sentiment classifiers |
+| `export_png.py`, `export_html.py` | PNG copies of every PDF figure and HTML copies of the Markdown summaries |
 
 ```bash
-source .venv/bin/activate
-
-sentiment-bias-api                             # foreground
-bash run.sh                                    # background, writes server.pid and server.log
-uvicorn sentiment_bias.api.app:app --reload    # development, reloads on source edits
+python script/us_analysis.py
+python script/arg_analysis.py
 ```
 
-The application is then at `http://localhost:8000`, with interactive API docs at `/docs`.  Stop the backgrounded server with `kill $(cat server.pid)`.
-
-Host and port come from the environment, defaulting to `0.0.0.0:8000`:
-
-```bash
-SENTIMENT_BIAS_HOST=127.0.0.1 SENTIMENT_BIAS_PORT=9000 sentiment-bias-api
-```
-
-Note the default binds to **all** interfaces, so the server is reachable from other machines as soon as the port is open.  Use `127.0.0.1` to keep it local.
-
-## API reference
-
-### `POST /analyze`
-
-Runs the model on mention data.  Request body (`AnalysisInput`):
-
-```json
-{
-  "data": [ ... mention records ... ],
-  "n_dimensions": 1,
-  "n_restarts": 1,
-  "sign_reference_outlet": null,
-  "sign_reference_positive": true
-}
-```
-
-Response (`AnalysisOutput`):
-
-```json
-{
-  "outlets": [ { "outlet": "Reuters", "z": [1.52] } ],
-  "subjects": [ { "subject": "Economy", "a": [0.94], "b": 0.31 } ],
-  "loss": 26.27,
-  "bic": 78.70,
-  "n_restarts": 1
-}
-```
-
-`sign_reference_outlet` is only valid when `n_dimensions` is 1, and must name an outlet present in the data.
-
-### `POST /generate`
-
-Samples synthetic mention data from known parameters, and returns it as an `AnalysisInput` ready to feed back into `/analyze`.  Request body (`GenerateInput`):
-
-```json
-{
-  "outlets": [ { "outlet": "A", "z": [1.0] } ],
-  "subjects": [ { "subject": "X", "a": [0.8], "b": 0.1 } ],
-  "amount_of_mentions": 100,
-  "poisson": false
-}
-```
-
-With `"poisson": true`, `amount_of_mentions` is read as the Poisson mean rather than an exact per-pair count.
-
-### `GET /`
-
-Serves the frontend.
-
-Interactive API documentation is at `http://localhost:8000/docs` while the server is running.
-
-## The browser frontend
-
-A self-contained single-page application with no build step, bundled with the package under `sentiment_bias/api/static/`.
-
-- **Input**: drag & drop or click-to-upload accepting `.json` and `.csv`.  CSV is parsed client-side and converted to JSON before being sent, so the backend always receives JSON.
-- **Charts**: three bar charts rendered with [Chart.js](https://www.chartjs.org/), one per parameter family (*z*, *a*, *b*).
-- **Export**: each chart downloads as a high-resolution PNG or as a true vector SVG.
-
-## Deploy on a server
-
-`run.sh` is fine for a quick session, but it dies with your shell and won't come back after a reboot.  For something you leave running, use a systemd unit.
-
-Install the package as a dedicated user, then create `/etc/systemd/system/sentiment-bias.service`:
-
-```ini
-[Unit]
-Description=Sentiment Bias Analyzer
-After=network.target
-
-[Service]
-Type=simple
-User=sentiment-bias
-WorkingDirectory=/srv/sentiment-bias
-Environment=SENTIMENT_BIAS_HOST=127.0.0.1
-Environment=SENTIMENT_BIAS_PORT=8000
-ExecStart=/srv/sentiment-bias/.venv/bin/sentiment-bias-api
-Restart=on-failure
-
-[Install]
-WantedBy=multi-user.target
-```
-
-```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now sentiment-bias
-systemctl status sentiment-bias
-journalctl -u sentiment-bias -f        # logs
-```
-
-Pointing `ExecStart` straight at the console script inside the virtual environment means there is nothing to activate — no shell involved.
-
-### Behind a reverse proxy
-
-Bind the app to `127.0.0.1` (as above) and let nginx terminate TLS and face the network:
-
-```nginx
-server {
-    listen 443 ssl;
-    server_name sentiment-bias.example.edu;
-
-    # ssl_certificate / ssl_certificate_key ...
-
-    client_max_body_size 32m;          # mention files can be large
-
-    location / {
-        proxy_pass http://127.0.0.1:8000;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_read_timeout 300s;       # a fit with many restarts is slow
-    }
-}
-```
-
-Two things worth knowing before you expose this:
-
-- **Requests are CPU-bound.** The routes are synchronous, so FastAPI runs them in a thread pool rather than blocking the event loop — but the optimiser is pure Python, so concurrent fits contend for the GIL and each one slows the others down. A fit with a large dataset and many restarts can take minutes, hence the generous proxy timeout. If several people will use it at once, run separate worker *processes* instead of the console script: `ExecStart=/srv/sentiment-bias/.venv/bin/uvicorn sentiment_bias.api.app:app --host 127.0.0.1 --workers 4`.
-- **There is no authentication, rate limiting or request-size cap in the app.** Anyone who can reach the port can post an arbitrarily large job. On a public address, put access control in the proxy (HTTP basic auth, an IP allowlist, or a VPN) or keep it on an internal network.
-
-### Updating a deployment
-
-```bash
-cd /srv/sentiment-bias
-sudo -u sentiment-bias git pull
-sudo -u sentiment-bias .venv/bin/pip install -e ".[api]"   # only if pyproject.toml changed
-sudo systemctl restart sentiment-bias
-```
+Each script documents its options in its docstring (`python script/<name>.py --help`).  Some composite figures are assembled with `pdflatex`, and the export scripts use `pdftoppm` (poppler) and `pandoc`; those must be on the `PATH`.
 
 ---
 
@@ -525,49 +383,34 @@ sudo systemctl restart sentiment-bias
 ## Install
 
 ```bash
-pip install -e ".[api,dev,nb]"   # package + service + pytest + notebook tooling
+pip install -e ".[dev,scripts]"   # package + pytest + matplotlib
 ```
-
-The extras are `api` (FastAPI, uvicorn, pydantic), `dev` (pytest, httpx) and `nb` (jupyter,
-matplotlib, requests); combine whichever you need.
 
 ## Tests
 
 ```bash
-pip install -e ".[api,dev]"
 pytest
+pytest -m "not slow"              # skip the end-to-end recovery tests
 ```
 
-Tests that exercise `fit` mock the solver rather than optimising, so the suite stays fast and deterministic.  The end-to-end recovery test that does run the optimiser is marked `slow`; skip it with `pytest -m "not slow"`.
+Tests that exercise `fit` mock the solver rather than optimising, so the suite stays fast and deterministic.  The end-to-end recovery tests that do run the optimiser are marked `slow`.
 
 ## Project structure
 
 ```
 .
 ├── pyproject.toml
-├── run.sh                        # start the API in the background
 ├── data/
-│   ├── input.json                # sample input, JSON
-│   └── input.csv                 # sample input, CSV (same data)
+│   ├── DataSample/input.json     # sample input, long JSON layout
+│   ├── DataUS/                   # United States, 2016–2024
+│   └── DataArg/                  # Argentina, 2023
 ├── src/sentiment_bias/
 │   ├── model.py                  # likelihood, gradient, BIC, canonicalization
 │   ├── model_neutral.py          # neutral-aware model: sign and evaluative blocks
 │   ├── data.py                   # MentionTensor, conversions, loaders
 │   ├── results.py                # BiasFit, NeutralFit
 │   ├── estimate.py               # fit(), fit_neutral()
-│   ├── simulate.py               # simulate(), simulate_neutral(), thin()
-│   └── api/                      # optional HTTP layer
-│       ├── app.py                # FastAPI routes
-│       ├── schemas.py            # Pydantic request/response models
-│       ├── adapters.py           # Pydantic ↔ core translation
-│       ├── __main__.py           # sentiment-bias-api entry point
-│       └── static/               # frontend (index.html, main.js, charts.js, utils.js)
-├── tests/
-└── notebooks/
+│   └── simulate.py               # simulate(), simulate_neutral(), thin()
+├── script/                       # reproduces the figures of the paper
+└── tests/
 ```
-
-## Notebooks
-
-- **`Usar_paquete.ipynb`** — start here. Uses the package directly, in-process: loading data, fitting, generating synthetic data, verifying parameter recovery, and the `thin()` consistency curve.
-- `Ejemplo_llamar_API_modelo.ipynb` — calling the HTTP API from Python.
-- `DataFitting*.ipynb`, `SyntheticDataEstimation*.ipynb`, `Model_consistency.ipynb` — self-contained research notebooks that predate the package and re-implement the model inline.  They are kept as the record of the analyses behind the paper; new work should use the package instead.

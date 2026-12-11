@@ -31,9 +31,6 @@ at 1/3; see ``sentiment_bias.model_neutral``)::
     nfit = sb.fit_neutral(tensor, n_dimensions=1, n_restarts=10, seed=0)
     nfit.outlets   # z and u (evaluative propensity), one row per outlet
     tensor = sb.simulate_neutral(z, a, b, eta0, u, t, n_mentions=100, seed=0)
-
-The optional HTTP layer lives in ``sentiment_bias.api`` and requires the
-``api`` extra.
 """
 
 from sentiment_bias import model, model_neutral

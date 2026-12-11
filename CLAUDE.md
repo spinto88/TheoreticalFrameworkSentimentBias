@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A Python package (`sentiment_bias`) that estimates latent sentiment bias in media coverage. Given mention counts broken down by (outlet, subject, sentiment polarity), it fits a latent-trait model relating outlet bias to subject sentiment by maximum penalised likelihood.
 
-It is **not** published to PyPI — collaborators clone the repo and `pip install -e .` into a virtualenv. The package is the primary interface; an optional FastAPI layer (`sentiment_bias.api`, behind the `api` extra) wraps it in HTTP and serves a static-HTML/Chart.js frontend.
+It is **not** published to PyPI — collaborators clone the repo and `pip install -e .` into a virtualenv. `main` holds only the package, its tests, the data and `script/` (which reproduces the paper's figures). The earlier FastAPI layer and frontend were removed from `main`; they live on the `restructure` branch and the `api-v0` tag, for a later version.
 
 ## Commands
 
@@ -14,13 +14,11 @@ It is **not** published to PyPI — collaborators clone the repo and `pip instal
 # Install (editable; -e means src/ edits take effect with no reinstall)
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e ".[api,dev]"       # core + FastAPI + pytest; plain `pip install -e .` for core only
+pip install -e ".[dev,scripts]"   # core + pytest + matplotlib; plain `pip install -e .` for core only
 
-# Run the server
-sentiment-bias-api                             # console script; SENTIMENT_BIAS_HOST / _PORT
-bash run.sh                                    # backgrounded, writes server.pid / server.log
-kill $(cat server.pid)                         # stop it
-uvicorn sentiment_bias.api.app:app --reload    # development
+# Reproduce the paper's figures (outputs go to script/output/, not versioned)
+python script/us_analysis.py
+python script/arg_analysis.py                  # before the other arg_* scripts
 
 # Tests
 pytest
@@ -30,11 +28,9 @@ pytest tests/test_model.py::TestLogLikelihood -v
 
 There is no lint/format/typecheck tooling configured (no ruff/black/mypy config present).
 
-The frontend (`src/sentiment_bias/api/static/`) is plain HTML/JS with no build step — edits take effect on page reload.
-
 ## Architecture
 
-The split is deliberate: the core is pure numpy/pandas so it can be used from a notebook without installing FastAPI, and `api/` is the only place Pydantic and FastAPI appear.
+The core is pure numpy/scipy/pandas; keep it free of web or I/O frameworks.
 
 ### The model (`src/sentiment_bias/model.py`)
 
@@ -48,7 +44,7 @@ q_ij = dot(z[i], a[j]) + b[j]
 - `a[j]` — subject *j*'s discrimination vector, length D (couples with `z` dimension-wise)
 - `b[j]` — subject *j*'s scalar baseline sentiment, shared across all dimensions
 
-Mention counts per (outlet, subject) follow a 3-category multinomial (negative/neutral/positive) parameterised by `q_ij`. `D=1` recovers the original scalar model; `n_dimensions` is validated to `[1, 2]` in `AnalysisInput` (the HTTP boundary only — `fit` itself accepts any D ≥ 1).
+Mention counts per (outlet, subject) follow a 3-category multinomial (negative/neutral/positive) parameterised by `q_ij`. `D=1` recovers the original scalar model; `fit` accepts any D ≥ 1.
 
 This module is pure NumPy, with no pandas, Pydantic or I/O: it is the only file that must be read to verify the mathematics. It holds `log_likelihood` / `negative_log_likelihood` / `grad_negative_log_likelihood` (objective and analytical gradient over the flat parameter vector `x`, laid out as `[z (m*D), a (k*D), b (k)]`), `pack`/`unpack`/`log_odds` (parameter algebra), `bic`, and `canonicalize`.
 
@@ -81,28 +77,22 @@ It is unit **norm**, not unit variance (`var(z) == 1/m`; with zero mean the two 
 
 ### Neutral-aware model (`model_neutral.py`, `fit_neutral`, `simulate_neutral`, `NeutralFit`)
 
-An extension that lives **alongside** the original model and does not change it (derivation in `neutros_extension.md`). The original caps the neutral share at 1/3; this one splits each cell into two independent binomials: a **sign block** `n_pos ~ Bin(n_eval, expit(2q))` with the same `q = z·a + b`, and an **evaluative block** `n_eval ~ Bin(n, expit(eta))` with `eta = eta0 + u[i] + t[j]`. High `u` means *fewer* neutrals.
+An extension that lives **alongside** the original model and does not change it (derivation in the paper; a local `neutros_extension.md` may exist but is not versioned). The original caps the neutral share at 1/3; this one splits each cell into two independent binomials: a **sign block** `n_pos ~ Bin(n_eval, expit(2q))` with the same `q = z·a + b`, and an **evaluative block** `n_eval ~ Bin(n, expit(eta))` with `eta = eta0 + u[i] + t[j]`. High `u` means *fewer* neutrals.
 
 - `model_neutral.py` is pure NumPy and vectorised, and reuses `model.pack`/`unpack`/`log_odds`. The sign block uses the `[z, a, b]` layout and penalty of `model.py`; the evaluative block uses `y = [eta0, u, t]`.
-- **Gauge:** the sign block reuses `model.canonicalize` unchanged, so everything in the identifiability section applies verbatim. It deliberately does *not* follow the doc's §5 convention (whiten `Z`, diagonalise `AᵀA`). `eta0` is unpenalised, which makes the penalised optimum already satisfy `sum(u) = sum(t) = 0`; `canonicalize_evaluative` just enforces it numerically.
+- **Gauge:** the sign block reuses `model.canonicalize` unchanged, so everything in the identifiability section applies verbatim. It deliberately does *not* whiten `Z` and diagonalise `AᵀA`, which would destroy the identified eigenvalue ratios of `zᵀz`. `eta0` is unpenalised, which makes the penalised optimum already satisfy `sum(u) = sum(t) = 0`; `canonicalize_evaluative` just enforces it numerically.
 - Both log-likelihoods omit the multinomial coefficient exactly as `model.log_likelihood` does, so `NeutralFit.log_likelihood` and `BiasFit.log_likelihood` are comparable. `eta = log(2 cosh q)` reproduces the original model exactly, and that is tested.
 - `fit_neutral` calls `minimize` `n_restarts + 1` times (sign restarts, then one evaluative run). Tests that mock it need a `side_effect` that sizes `x` from `x0`.
 - `prior_scale` (default `1.0`, `None` = flat) is the σ of the Gaussian prior on every parameter except `eta0`; it travels as the last positional arg of both blocks' objectives. Used only for the sensitivity analysis (`script/us_prior_sensitivity.py`): with a flat prior, cells with no mentions of one sign push `q` to the box bounds.
 - `outlet_tone=True` appends `c` (length `m`) to the sign vector and canonicalizes with `model_neutral.canonicalize_tone`, which fixes the extra symmetry `a → a + g, c → c − z·g` by `sum_j a[j] = 0` and `sum_i c[i] = 0` before the usual `canonicalize`. The tone flag travels as the 4th positional arg of the sign-block objective (`args=(counts, D, outlet_tone, prior_scale)`). Saturated when `k <= D + 1`.
 
-### API (`src/sentiment_bias/api/`)
+### Scripts (`script/`)
 
-- `app.py` — two POST routes, each three lines: `adapters` → `fit`/`simulate` → `adapters`. `POST /analyze` takes `AnalysisInput` → `AnalysisOutput`; `POST /generate` takes `GenerateInput` → `AnalysisInput` of synthetic mentions (useful for round-trip testing). `GET /` serves the frontend. Static paths resolve against `STATIC_DIR = Path(__file__).resolve().parent / "static"`, so the server works from any cwd.
-- `schemas.py` — the Pydantic models. Note `z` and `a` are always `List[float]` (length D) even when D=1, so clients must index into these vectors rather than treat them as scalars.
-- `adapters.py` — every conversion between the wire format and the core's numpy/pandas types. Keeping these here is what lets the core stay Pydantic-free.
-
-### Notebooks (`notebooks/`)
-
-`Usar_paquete.ipynb` (in-process use) and `Ejemplo_llamar_API_modelo.ipynb` (HTTP client) are worked examples. The other five (`DataFitting*`, `SyntheticDataEstimation*`, `Model_consistency`) predate the package and re-implement the model inline; they are kept as the record of the analyses behind the paper. Careful if migrating them: `SyntheticDataEstimation` applies the L2 penalty *inside* the double loop, so its penalty is multiplied by the number of rows/columns — it is not the same model as the package.
+One script per analysis of the paper; they import the installed package, read `data/DataUS/*.csv` and `data/DataArg/*.json`, and write to `script/output/`. `us_common.py` and `arg_analysis.py` hold shared helpers that the other scripts import, so run them from the repo root. Composite figures use `pdflatex`; `export_png.py` / `export_html.py` need `pdftoppm` and `pandoc`.
 
 ## Testing conventions
 
-- Test files mirror the source layout: `test_model.py`, `test_model_neutral.py`, `test_data.py`, `test_results.py`, `test_estimate.py`, `test_simulate.py`, and `tests/api/` for the HTTP layer.
-- Tests that exercise `fit` mock `sentiment_bias.estimate.minimize` rather than actually optimising, so the suite stays fast and deterministic. For this to keep working, `estimate.py` must keep importing `minimize` at module level, and `api/app.py` must keep importing `fit`/`simulate` at module level and calling them by bare name.
+- Test files mirror the source layout: `test_model.py`, `test_model_neutral.py`, `test_data.py`, `test_results.py`, `test_estimate.py`, `test_simulate.py`.
+- Tests that exercise `fit` mock `sentiment_bias.estimate.minimize` rather than actually optimising, so the suite stays fast and deterministic. For this to keep working, `estimate.py` must keep importing `minimize` at module level.
 - The end-to-end recovery tests that really run the optimiser (one for `fit`, one for `fit_neutral`) are marked `slow`.
 - pytest runs with `--import-mode=importlib` (set in `pyproject.toml`), so there is no `tests/__init__.py` and no root `conftest.py` — the package resolves through the editable install, from any cwd. If imports only work from the repo root, the install is broken.

@@ -4,7 +4,7 @@ Neutral-aware bias model: likelihood, gradient and parameter algebra.
 Pure NumPy — no pandas, no Pydantic, no I/O. This is the counterpart of
 :mod:`sentiment_bias.model` for the extension that models neutral mentions
 explicitly, and the only module that needs to be read to verify its
-mathematics. The derivation is in ``neutros_extension.md``.
+mathematics. The derivation is in the paper's Model section.
 
 Why a second parameter: in the original model ``P(c) ∝ exp(q c)`` the
 neutral share is capped at ``P(0) <= 1/3``, so a cell with mostly
