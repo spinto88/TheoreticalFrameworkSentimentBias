@@ -20,7 +20,7 @@ P(evaluative)             = expit(ξ_ij)       ξ_ij = ξ0 + u[i] + t[j]
 P(positive | evaluative)  = expit(2 q_ij)     q_ij = z[i] · a[j] + b[j] + v[i]
 ```
 
-so `P(neutral) = 1 − expit(ξ_ij)` and `P(±) = expit(ξ_ij) · expit(±2 q_ij)`.  Equivalently, with `n_eval = n_pos + n_neg`, each cell is two independent binomials:
+where `expit(x) = 1 / (1 + e^(−x))` is the logistic function, the inverse of the logit: it turns a log-odds into a probability (`scipy.special.expit`).  So `ξ_ij` is the log-odds of an evaluative vs. a neutral mention, and `2 q_ij` that of a positive vs. a negative one, i.e. `P(positive | evaluative) = e^q / (e^q + e^(−q))`.  Then `P(neutral) = 1 − expit(ξ_ij)` and `P(±) = expit(ξ_ij) · expit(±2 q_ij)`.  Equivalently, with `n_eval = n_pos + n_neg`, each cell is two independent binomials:
 
 ```
 n_eval ~ Bin(n,      expit(ξ_ij))      evaluative vs. neutral
