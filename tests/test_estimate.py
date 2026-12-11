@@ -686,7 +686,17 @@ class TestFitNeutralOutletTone:
         fit_neutral(NEUTRAL_COUNTS, outlet_tone=True)
         sign_call = mock_min.call_args_list[0]
         assert len(sign_call.kwargs["x0"]) == n_params(3, 2) + 3
-        assert sign_call.kwargs["args"][-1] is True
+        assert sign_call.kwargs["args"][2] is True
+
+    @patch("sentiment_bias.estimate.minimize")
+    def test_prior_scale_reaches_both_blocks(self, mock_min):
+        from sentiment_bias import fit_neutral
+
+        mock_min.side_effect = neutral_side_effect(3, 2)
+        fit_neutral(NEUTRAL_COUNTS, prior_scale=2.5)
+        sign_call, evaluative_call = mock_min.call_args_list
+        assert sign_call.kwargs["args"][-1] == 2.5
+        assert evaluative_call.kwargs["args"][-1] == 2.5
 
     @patch("sentiment_bias.estimate.minimize")
     def test_without_tone_c_is_none(self, mock_min):

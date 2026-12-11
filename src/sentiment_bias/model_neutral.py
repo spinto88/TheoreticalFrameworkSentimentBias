@@ -238,11 +238,21 @@ def evaluative_logit(
 # --------------------------------------------------------------------------
 
 
+def _precision(prior_scale: float | None) -> float:
+    """Weight ``1 / sigma**2`` of the L2 penalty; ``None`` is a flat prior."""
+    if prior_scale is None:
+        return 0.0
+    if prior_scale <= 0:
+        raise ValueError(f"prior_scale must be > 0 or None, got {prior_scale}")
+    return 1.0 / prior_scale ** 2
+
+
 def sign_log_likelihood(
     x: NDArray[np.float64],
     counts: NDArray[np.int_],
     n_dimensions: int = 1,
     outlet_tone: bool = False,
+    prior_scale: float | None = 1.0,
     *,
     penalized: bool = True,
 ) -> float:
@@ -257,10 +267,13 @@ def sign_log_likelihood(
         counts: Mention counts, shape ``(m, k, 3)``.
         n_dimensions: Number of latent dimensions D.
         outlet_tone: Whether ``x`` includes the outlet tone ``c``.
-        penalized: Whether to subtract the same L2 penalty as
-            :func:`sentiment_bias.model.log_likelihood`, on every scalar of
-            ``x``. The unpenalised value depends on the parameters only
-            through ``q``.
+        prior_scale: Standard deviation ``sigma`` of the Gaussian prior on
+            every scalar of ``x``; the penalty is ``0.5 * sum(x**2) /
+            sigma**2``. ``None`` is a flat prior (no penalty).
+        penalized: Whether to subtract the L2 penalty. With the default
+            ``prior_scale=1`` it is the same as
+            :func:`sentiment_bias.model.log_likelihood`. The unpenalised
+            value depends on the parameters only through ``q``.
 
     Returns:
         The log-likelihood (higher is better).
@@ -272,7 +285,7 @@ def sign_log_likelihood(
 
     logl = float(np.sum(q * s - n_eval * np.logaddexp(q, -q)))
     if penalized:
-        logl -= 0.5 * float(np.sum(x ** 2))
+        logl -= 0.5 * _precision(prior_scale) * float(np.sum(x ** 2))
     return logl
 
 
@@ -281,9 +294,10 @@ def negative_sign_log_likelihood(
     counts: NDArray[np.int_],
     n_dimensions: int = 1,
     outlet_tone: bool = False,
+    prior_scale: float | None = 1.0,
 ) -> float:
-    """Return ``-sign_log_likelihood(x, counts, n_dimensions, outlet_tone)``, penalised."""
-    return -sign_log_likelihood(x, counts, n_dimensions, outlet_tone)
+    """Return ``-sign_log_likelihood(x, counts, n_dimensions, outlet_tone, prior_scale)``, penalised."""
+    return -sign_log_likelihood(x, counts, n_dimensions, outlet_tone, prior_scale)
 
 
 def grad_negative_sign_log_likelihood(
@@ -291,10 +305,13 @@ def grad_negative_sign_log_likelihood(
     counts: NDArray[np.int_],
     n_dimensions: int = 1,
     outlet_tone: bool = False,
+    prior_scale: float | None = 1.0,
 ) -> NDArray[np.float64]:
     """Gradient of the negative penalised sign log-likelihood.
 
-    With the residual ``r_ij = s_ij - n_eval_ij * tanh(q_ij)``:
+    With the residual ``r_ij = s_ij - n_eval_ij * tanh(q_ij)`` and
+    ``prior_scale=1`` (otherwise the penalty terms are divided by
+    ``sigma**2``):
 
     - ``dL/dz[i] = sum_j r_ij a[j] - z[i]``
     - ``dL/da[j] = sum_i r_ij z[i] - a[j]``
@@ -306,6 +323,7 @@ def grad_negative_sign_log_likelihood(
         counts: Mention counts, shape ``(m, k, 3)``.
         n_dimensions: Number of latent dimensions D.
         outlet_tone: Whether ``x`` includes the outlet tone ``c``.
+        prior_scale: Standard deviation of the Gaussian prior, ``None`` for flat.
 
     Returns:
         Gradient vector, same length as ``x``.
@@ -315,7 +333,7 @@ def grad_negative_sign_log_likelihood(
     s, n_eval, _ = _cell_statistics(counts)
     r = s - n_eval * np.tanh(sign_log_odds(z, a, b, c))
 
-    grad = pack_sign(r @ a, r.T @ z, r.sum(axis=0), r.sum(axis=1) if outlet_tone else None) - x
+    grad = pack_sign(r @ a, r.T @ z, r.sum(axis=0), r.sum(axis=1) if outlet_tone else None) - _precision(prior_scale) * x
     return -grad
 
 
@@ -327,6 +345,7 @@ def grad_negative_sign_log_likelihood(
 def evaluative_log_likelihood(
     y: NDArray[np.float64],
     counts: NDArray[np.int_],
+    prior_scale: float | None = 1.0,
     *,
     penalized: bool = True,
 ) -> float:
@@ -337,7 +356,10 @@ def evaluative_log_likelihood(
     Args:
         y: Flat vector ``[eta0, u, t]`` of length ``1 + m + k``.
         counts: Mention counts, shape ``(m, k, 3)``.
-        penalized: Whether to subtract ``0.5 * (sum(u**2) + sum(t**2))``.
+        prior_scale: Standard deviation ``sigma`` of the Gaussian prior on
+            ``u`` and ``t``; ``None`` is a flat prior.
+        penalized: Whether to subtract ``0.5 * (sum(u**2) + sum(t**2)) /
+            sigma**2``.
             ``eta0`` is deliberately left unpenalised: then the
             optimality condition for ``eta0`` forces ``sum(u) ==
             sum(t) == 0`` at the optimum, so the penalised optimum is
@@ -353,25 +375,29 @@ def evaluative_log_likelihood(
 
     logl = float(np.sum(n_eval * eta - n * np.logaddexp(0.0, eta)))
     if penalized:
-        logl -= 0.5 * float(np.sum(u ** 2) + np.sum(t ** 2))
+        logl -= 0.5 * _precision(prior_scale) * float(np.sum(u ** 2) + np.sum(t ** 2))
     return logl
 
 
 def negative_evaluative_log_likelihood(
     y: NDArray[np.float64],
     counts: NDArray[np.int_],
+    prior_scale: float | None = 1.0,
 ) -> float:
-    """Return ``-evaluative_log_likelihood(y, counts)``, penalised."""
-    return -evaluative_log_likelihood(y, counts)
+    """Return ``-evaluative_log_likelihood(y, counts, prior_scale)``, penalised."""
+    return -evaluative_log_likelihood(y, counts, prior_scale)
 
 
 def grad_negative_evaluative_log_likelihood(
     y: NDArray[np.float64],
     counts: NDArray[np.int_],
+    prior_scale: float | None = 1.0,
 ) -> NDArray[np.float64]:
     """Gradient of the negative penalised evaluative log-likelihood.
 
-    With the residual ``r_ij = n_eval_ij - n_ij * expit(eta_ij)``:
+    With the residual ``r_ij = n_eval_ij - n_ij * expit(eta_ij)`` and
+    ``prior_scale=1`` (otherwise ``u`` and ``t`` are divided by
+    ``sigma**2``):
 
     - ``dL/deta0 = sum_ij r_ij``
     - ``dL/du[i]    = sum_j  r_ij - u[i]``
@@ -380,6 +406,7 @@ def grad_negative_evaluative_log_likelihood(
     Args:
         y: Flat vector ``[eta0, u, t]``.
         counts: Mention counts, shape ``(m, k, 3)``.
+        prior_scale: Standard deviation of the Gaussian prior, ``None`` for flat.
 
     Returns:
         Gradient vector, same length as ``y``.
@@ -390,7 +417,8 @@ def grad_negative_evaluative_log_likelihood(
     eta = evaluative_logit(eta0, u, t)
     r = n_eval - n / (1.0 + np.exp(-eta))
 
-    grad = pack_evaluative(r.sum(), r.sum(axis=1) - u, r.sum(axis=0) - t)
+    w = _precision(prior_scale)
+    grad = pack_evaluative(r.sum(), r.sum(axis=1) - w * u, r.sum(axis=0) - w * t)
     return -grad
 
 

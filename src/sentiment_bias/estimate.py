@@ -133,6 +133,7 @@ def fit_neutral(
     tol: float = 1e-6,
     seed: int | np.random.Generator | None = None,
     outlet_tone: bool = False,
+    prior_scale: float | None = 1.0,
 ) -> NeutralFit:
     """Estimate the neutral-aware model from mention counts.
 
@@ -160,6 +161,11 @@ def fit_neutral(
     ``sum_j a[j] == 0`` and ``sum_i c[i] == 0`` to the usual gauge. With
     ``k <= D + 1`` subjects the sign block is saturated.
 
+    ``prior_scale`` is the standard deviation of the Gaussian prior on every
+    parameter except ``eta0`` (``None`` for a flat prior, bounded only by
+    ``bounds``). The default 1 is the model of the paper; other values are
+    for sensitivity analyses.
+
     Returns:
         A :class:`~sentiment_bias.results.NeutralFit`.
     """
@@ -183,7 +189,7 @@ def fit_neutral(
         solution: OptimizeResult = minimize(
             fun=model_neutral.negative_sign_log_likelihood,
             x0=x0,
-            args=(counts, n_dimensions, outlet_tone),
+            args=(counts, n_dimensions, outlet_tone, prior_scale),
             method="L-BFGS-B",
             jac=model_neutral.grad_negative_sign_log_likelihood,
             bounds=box_sign,
@@ -223,7 +229,7 @@ def fit_neutral(
     evaluative_solution: OptimizeResult = minimize(
         fun=model_neutral.negative_evaluative_log_likelihood,
         x0=y0,
-        args=(counts,),
+        args=(counts, prior_scale),
         method="L-BFGS-B",
         jac=model_neutral.grad_negative_evaluative_log_likelihood,
         bounds=Bounds([bounds[0]] * n_eval, [bounds[1]] * n_eval),
@@ -233,7 +239,7 @@ def fit_neutral(
     eta0, u, t = model_neutral.canonicalize_evaluative(eta0, u, t)
     y = model_neutral.pack_evaluative(eta0, u, t)
 
-    loss_sign = float(best.fun)
+    loss_sign = float(best.fun)  # penalised with prior_scale
     loss_evaluative = float(evaluative_solution.fun)
     ll_sign = model_neutral.sign_log_likelihood(x, counts, n_dimensions, outlet_tone, penalized=False)
     ll_evaluative = model_neutral.evaluative_log_likelihood(y, counts, penalized=False)

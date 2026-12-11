@@ -282,3 +282,42 @@ class TestOutletTone:
         _, _, b2, c2 = mn.canonicalize_tone(z, a, b, c)
         np.testing.assert_allclose(b2, q.mean(axis=0))
         np.testing.assert_allclose(c2, (q - b2).mean(axis=1))
+
+
+# ---------------------------------------------------------------------------
+# Prior scale
+# ---------------------------------------------------------------------------
+
+class TestPriorScale:
+    @pytest.mark.parametrize("sigma", [0.5, 2.0])
+    def test_sign_penalty_scales_as_inverse_variance(self, counts, sigma):
+        x = random_x(1)
+        diff = mn.sign_log_likelihood(x, counts, 1, False, sigma, penalized=False) - mn.sign_log_likelihood(
+            x, counts, 1, False, sigma
+        )
+        assert diff == pytest.approx(0.5 * np.sum(x ** 2) / sigma ** 2)
+
+    def test_flat_prior_is_unpenalised(self, counts):
+        x, y = random_x(2), random_y()
+        assert mn.sign_log_likelihood(x, counts, 2, False, None) == pytest.approx(
+            mn.sign_log_likelihood(x, counts, 2, penalized=False)
+        )
+        assert mn.evaluative_log_likelihood(y, counts, None) == pytest.approx(
+            mn.evaluative_log_likelihood(y, counts, penalized=False)
+        )
+
+    def test_nonpositive_scale_is_rejected(self, counts):
+        with pytest.raises(ValueError, match="prior_scale"):
+            mn.sign_log_likelihood(random_x(1), counts, 1, False, 0.0)
+
+    @pytest.mark.parametrize("sigma", [0.5, 3.0, None])
+    def test_gradients_match_finite_differences(self, counts, sigma):
+        x, y = random_x_tone(2), random_y()
+        error = check_grad(
+            mn.negative_sign_log_likelihood, mn.grad_negative_sign_log_likelihood, x, counts, 2, True, sigma
+        )
+        assert error / np.linalg.norm(mn.grad_negative_sign_log_likelihood(x, counts, 2, True, sigma)) < 1e-5
+        error = check_grad(
+            mn.negative_evaluative_log_likelihood, mn.grad_negative_evaluative_log_likelihood, y, counts, sigma
+        )
+        assert error / np.linalg.norm(mn.grad_negative_evaluative_log_likelihood(y, counts, sigma)) < 1e-5
