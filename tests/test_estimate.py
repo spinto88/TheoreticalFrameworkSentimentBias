@@ -584,7 +584,7 @@ class TestFitNeutral:
         from sentiment_bias import fit_neutral
 
         mock_min.side_effect = neutral_side_effect(3, 2, n_dimensions)
-        fit_neutral(NEUTRAL_COUNTS, n_dimensions=n_dimensions)
+        fit_neutral(NEUTRAL_COUNTS, n_dimensions=n_dimensions, outlet_tone=False)
         sign_call, evaluative_call = mock_min.call_args_list
         assert len(sign_call.kwargs["x0"]) == n_params(3, 2, n_dimensions)
         assert len(evaluative_call.kwargs["x0"]) == 1 + 3 + 2
@@ -617,14 +617,14 @@ class TestFitNeutral:
         from sentiment_bias import fit_neutral, model, model_neutral
 
         mock_min.side_effect = neutral_side_effect(3, 2)
-        result = fit_neutral(NEUTRAL_COUNTS)
+        result = fit_neutral(NEUTRAL_COUNTS, outlet_tone=False)
         np.testing.assert_allclose(
             result.x,
             model.pack(result.z.to_numpy(), result.a.to_numpy(), result.b.to_numpy()),
         )
         np.testing.assert_allclose(
             result.y,
-            model_neutral.pack_evaluative(result.eta0, result.u.to_numpy(), result.t.to_numpy()),
+            model_neutral.pack_evaluative(result.xi0, result.u.to_numpy(), result.t.to_numpy()),
         )
 
     @patch("sentiment_bias.estimate.minimize")
@@ -632,7 +632,7 @@ class TestFitNeutral:
         from sentiment_bias import fit_neutral, model_neutral
 
         mock_min.side_effect = neutral_side_effect(3, 2)
-        result = fit_neutral(NEUTRAL_COUNTS)
+        result = fit_neutral(NEUTRAL_COUNTS, outlet_tone=False)
         assert result.log_likelihood == pytest.approx(
             model_neutral.log_likelihood(result.x, result.y, NEUTRAL_COUNTS)
         )
@@ -679,11 +679,11 @@ class TestFitNeutral:
 
 class TestFitNeutralOutletTone:
     @patch("sentiment_bias.estimate.minimize")
-    def test_sign_x0_includes_tone(self, mock_min):
+    def test_tone_is_fitted_by_default(self, mock_min):
         from sentiment_bias import fit_neutral
 
         mock_min.side_effect = neutral_side_effect(3, 2)
-        fit_neutral(NEUTRAL_COUNTS, outlet_tone=True)
+        fit_neutral(NEUTRAL_COUNTS)
         sign_call = mock_min.call_args_list[0]
         assert len(sign_call.kwargs["x0"]) == n_params(3, 2) + 3
         assert sign_call.kwargs["args"][2] is True
@@ -699,12 +699,12 @@ class TestFitNeutralOutletTone:
         assert evaluative_call.kwargs["args"][-1] == 2.5
 
     @patch("sentiment_bias.estimate.minimize")
-    def test_without_tone_c_is_none(self, mock_min):
+    def test_without_tone_v_is_none(self, mock_min):
         from sentiment_bias import fit_neutral
 
         mock_min.side_effect = neutral_side_effect(3, 2)
-        result = fit_neutral(NEUTRAL_COUNTS)
-        assert result.c is None and not result.outlet_tone
+        result = fit_neutral(NEUTRAL_COUNTS, outlet_tone=False)
+        assert result.v is None and not result.outlet_tone
 
     @pytest.mark.parametrize("n_dimensions", [1, 2])
     @patch("sentiment_bias.estimate.minimize")
@@ -716,7 +716,7 @@ class TestFitNeutralOutletTone:
         result = fit_neutral(counts, n_dimensions=n_dimensions, outlet_tone=True)
         assert result.outlet_tone
         np.testing.assert_allclose(result.a.sum().to_numpy(), 0.0, atol=1e-12)
-        assert result.c.sum() == pytest.approx(0.0, abs=1e-12)
+        assert result.v.sum() == pytest.approx(0.0, abs=1e-12)
         np.testing.assert_allclose(result.b.to_numpy(), result.log_odds().mean(axis=0).to_numpy())
 
     @patch("sentiment_bias.estimate.minimize")

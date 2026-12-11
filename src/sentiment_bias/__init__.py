@@ -2,35 +2,35 @@
 Latent sentiment bias in media coverage.
 
 Given mention counts broken down by (outlet, subject, sentiment polarity),
-this package fits a latent-trait model relating outlet bias to subject
-sentiment by maximum penalised likelihood::
+this package fits the model of the paper by maximum penalised likelihood.
+Each mention of subject *j* by outlet *i* is evaluative (positive or
+negative) or neutral, and, if evaluative, positive or negative::
 
-    q_ij = dot(z[i], a[j]) + b[j]
+    P(evaluative)            = expit(xi_ij)     xi_ij = xi0 + u[i] + t[j]
+    P(positive | evaluative) = expit(2 q_ij)    q_ij  = dot(z[i], a[j]) + b[j] + v[i]
 
-where ``q_ij`` is the log-odds of a positive vs. negative mention of subject
-*j* by outlet *i*, ``z[i]`` is the outlet's latent bias vector, ``a[j]`` the
-subject's discrimination vector and ``b[j]`` its scalar baseline sentiment.
+``z[i]`` and ``a[j]`` are the ideological positions of outlets and subjects
+(vectors of length D), ``b[j]`` the context of each subject, ``v[i]`` the
+tone of each outlet, and ``u[i]``, ``t[j]`` the propensity to evaluative
+rather than neutral mentions. See ``sentiment_bias.model_neutral``.
 
 Fitting::
 
     import sentiment_bias as sb
 
-    tensor = sb.read_csv("mentions.csv")
-    fit = sb.fit(tensor, n_dimensions=1, n_restarts=10, seed=0)
-    fit.z          # outlet bias, one row per outlet
-    fit.subjects   # a and b, one row per subject
+    tensor = sb.read_json("mentions.json")
+    fit = sb.fit_neutral(tensor, n_dimensions=1, n_restarts=10, seed=0)
+    fit.outlets    # z, v and u, one row per outlet
+    fit.subjects   # a, b and t, one row per subject
 
 Simulating::
 
-    tensor = sb.simulate(z, a, b, n_mentions="poisson", mean_mentions=100, seed=0)
+    tensor = sb.simulate_neutral(z, a, b, xi0, u, t, v=v, n_mentions=100, seed=0)
     reduced = sb.thin(tensor, fraction=0.5, seed=0)
 
-Neutral mentions modelled explicitly (the neutral share is no longer capped
-at 1/3; see ``sentiment_bias.model_neutral``)::
-
-    nfit = sb.fit_neutral(tensor, n_dimensions=1, n_restarts=10, seed=0)
-    nfit.outlets   # z and u (evaluative propensity), one row per outlet
-    tensor = sb.simulate_neutral(z, a, b, eta0, u, t, n_mentions=100, seed=0)
+The original model of a single three-category multinomial (no tone, neutral
+share capped at 1/3) is kept as ``fit`` / ``simulate`` / ``BiasFit``; see
+``sentiment_bias.model``.
 """
 
 from sentiment_bias import model, model_neutral

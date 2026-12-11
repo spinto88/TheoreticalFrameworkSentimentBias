@@ -1,14 +1,14 @@
 """EE.UU.: sensibilidad al ancho del prior gaussiano (respuesta al referee, punto 9).
 
 Reajusta el modelo del paper (1D, neutros, tono por medio) cambiando el
-desvío σ del prior de todos los parámetros salvo η0 (``prior_scale`` de
+desvío σ del prior de todos los parámetros salvo ξ0 (``prior_scale`` de
 ``fit_neutral``): σ = 0.5, 1, 2, 5 y un prior plano (sin penalización,
 acotado solo por las cajas [-5, 5]). Para cada σ compara con el ajuste del
 paper (σ = 1):
 
     Spearman de z, v y u con los de σ = 1     (rankings de los medios)
     Spearman de z con el bias score de MB/FC  (la validación externa)
-    |Δq_ij| y max |Δη_ij|                     (lo que predice el modelo)
+    |Δq_ij| y max |Δξ_ij|                     (lo que predice el modelo)
     Δℓ, log-verosimilitud sin penalizar menos la de σ = 1
 
 |Δq_ij| se separa en dos grupos de celdas. Si el par (medio, candidato) tiene
@@ -56,11 +56,11 @@ def fit(tensor: sb.MentionTensor, prior_scale: float | None, restarts: int, seed
 
 
 def outlet_parameters(result: sb.NeutralFit) -> pd.DataFrame:
-    return pd.DataFrame({"z": result.z["dim_1"], "v": result.c, "u": result.u})
+    return pd.DataFrame({"z": result.z["dim_1"], "v": result.v, "u": result.u})
 
 
 def evaluative_logits(result: sb.NeutralFit) -> np.ndarray:
-    return result.eta0 + result.u.to_numpy()[:, None] + result.t.to_numpy()[None, :]
+    return result.xi0 + result.u.to_numpy()[:, None] + result.t.to_numpy()[None, :]
 
 
 def label(scale: float | None) -> str:
@@ -85,7 +85,7 @@ def main() -> None:
         reference = fits[label(REFERENCE)]
         check_conventions(reference)
         ref_params = outlet_parameters(reference)
-        ref_q, ref_eta = reference.log_odds().to_numpy(), evaluative_logits(reference)
+        ref_q, ref_xi = reference.log_odds().to_numpy(), evaluative_logits(reference)
         counts = tensor.counts
         separated = (counts[..., 0] == 0) | (counts[..., 2] == 0)
         print(f"  {separated.sum()} de {separated.size} pares sin menciones de algún signo")
@@ -102,7 +102,7 @@ def main() -> None:
                 "median_abs_dq": float(np.median(dq[name])),
                 "max_abs_dq_both_signs": float(dq[name][~separated].max()),
                 "max_abs_dq_separated": float(dq[name][separated].max()),
-                "max_abs_deta": float(np.abs(evaluative_logits(result) - ref_eta).max()),
+                "max_abs_dxi": float(np.abs(evaluative_logits(result) - ref_xi).max()),
                 "delta_loglik": result.log_likelihood - reference.log_likelihood,
                 "converged": result.converged,
             })

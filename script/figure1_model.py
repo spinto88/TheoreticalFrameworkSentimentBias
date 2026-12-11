@@ -4,11 +4,11 @@ Extiende el esquema de ``figure1_schema.py`` (mismo estilo: círculos con borde
 negro, flechas con punta llena, Liberation Sans) a los dos bloques del modelo:
 
     signo        z_i, a_j -> IA_ij;  IA_ij, b_j, v_i -> q_ij
-    evaluativo   u_i, t_j, eta0 -> eta_ij
+    evaluativo   u_i, t_j, xi0 -> xi_ij
 
 y a los conteos observados, donde se unen:
 
-    eta_ij -> n^a_ij;  q_ij, n^a_ij -> n^+_ij
+    xi_ij -> n^a_ij;  q_ij, n^a_ij -> n^+_ij
 
 sin las fórmulas (Bin, rho, pi), que están en el texto principal.
 
@@ -100,15 +100,15 @@ def main() -> None:
 
     # Bloque evaluativo
     band(ax, 0, -0.5, 5.9, 3.45, "Evaluative vs. neutral mentions")
-    u, t, eta0 = (0.75, 2.05), (2.15, 2.05), (3.55, 2.05)
-    eta = (2.15, 0.35)
+    u, t, xi0 = (0.75, 2.05), (2.15, 2.05), (3.55, 2.05)
+    xi = (2.15, 0.35)
     circle(ax, u, r"$\mathrm{u_i}$")
     circle(ax, t, r"$\mathrm{t_j}$")
-    circle(ax, eta0, r"$\mathrm{\eta}_{\mathrm{0}}$")
-    circle(ax, eta, r"$\mathrm{\eta_{ij}}$")
-    arrow(ax, (u[0] + 0.3, u[1] - RADIUS - gap + 0.08), (eta[0] - 0.4, eta[1] + 0.4 + gap))
-    arrow(ax, (t[0], t[1] - RADIUS - gap), (eta[0], eta[1] + RADIUS + gap))
-    arrow(ax, (eta0[0] - 0.3, eta0[1] - RADIUS - gap + 0.08), (eta[0] + 0.4, eta[1] + 0.4 + gap))
+    circle(ax, xi0, r"$\mathrm{\xi}_{\mathrm{0}}$")
+    circle(ax, xi, r"$\mathrm{\xi_{ij}}$")
+    arrow(ax, (u[0] + 0.3, u[1] - RADIUS - gap + 0.08), (xi[0] - 0.4, xi[1] + 0.4 + gap))
+    arrow(ax, (t[0], t[1] - RADIUS - gap), (xi[0], xi[1] + RADIUS + gap))
+    arrow(ax, (xi0[0] - 0.3, xi0[1] - RADIUS - gap + 0.08), (xi[0] + 0.4, xi[1] + 0.4 + gap))
 
     # Conteos observados
     plus, evaluative = (7.6, 4.35), (7.6, 0.35)
@@ -116,7 +116,7 @@ def main() -> None:
     box(ax, evaluative, r"$\mathrm{n^{a}_{ij}}$", 1.3, fill=OBSERVED)
     ax.text(plus[0], 7.35, "Observed counts", ha="center", va="top", size=SMALL, style="italic", color="0.3")
     arrow(ax, (q[0] + RADIUS + gap, q[1]), (plus[0] - 0.65 - gap, plus[1]))
-    arrow(ax, (eta[0] + RADIUS + gap, eta[1]), (evaluative[0] - 0.65 - gap, evaluative[1]))
+    arrow(ax, (xi[0] + RADIUS + gap, xi[1]), (evaluative[0] - 0.65 - gap, evaluative[1]))
     arrow(ax, (evaluative[0], evaluative[1] + 0.4 + gap), (plus[0], plus[1] - 0.4 - gap))
 
     path = OUTPUT / "Figure1_model.pdf"

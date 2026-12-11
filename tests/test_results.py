@@ -405,7 +405,7 @@ def make_neutral_fit(n_dimensions: int = 1) -> "NeutralFit":
         z=pd.DataFrame(z, index=o, columns=columns),
         a=pd.DataFrame(a, index=s, columns=columns),
         b=pd.Series(b, index=s, name="b"),
-        eta0=-0.7,
+        xi0=-0.7,
         u=pd.Series(u, index=o, name="u"),
         t=pd.Series(t, index=s, name="t"),
         loss_sign=1.0,
@@ -470,11 +470,11 @@ class TestNeutralFitOutletTone:
         from dataclasses import replace
 
         base = make_neutral_fit()
-        c = pd.Series([0.3, -0.1, -0.2], index=base.z.index, name="c")
-        return replace(base, c=c)
+        v = pd.Series([0.3, -0.1, -0.2], index=base.z.index, name="v")
+        return replace(base, v=v)
 
     def test_outlets_include_c(self):
-        assert list(self.make().outlets.columns) == ["dim_1", "c", "u"]
+        assert list(self.make().outlets.columns) == ["dim_1", "v", "u"]
 
     def test_n_parameters_counts_tone(self):
         assert self.make().n_parameters == make_neutral_fit().n_parameters + 3
@@ -484,5 +484,5 @@ class TestNeutralFitOutletTone:
         np.testing.assert_allclose(diff.to_numpy(), np.repeat([[0.3], [-0.1], [-0.2]], 2, axis=1))
 
     def test_to_dict_includes_c(self):
-        assert self.make().to_dict()["outlets"][0]["c"] == pytest.approx(0.3)
-        assert "c" not in make_neutral_fit().to_dict()["outlets"][0]
+        assert self.make().to_dict()["outlets"][0]["v"] == pytest.approx(0.3)
+        assert "v" not in make_neutral_fit().to_dict()["outlets"][0]

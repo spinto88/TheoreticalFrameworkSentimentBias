@@ -3,7 +3,7 @@
 Modelo, con ``sb.fit_neutral(..., outlet_tone=True)``:
 
     signo        q_ij   = a_j . z_i + b_j + v_i
-    evaluativo   eta_ij = eta0 + u_i + t_j
+    evaluativo   xi_ij  = xi0 + u_i + t_j
 
 Casos, en orden cronológico, y dimensiones que se ajustan:
 
@@ -57,7 +57,7 @@ Por caso y dimensión, en ``script/output/arg/<caso>/<d>d/``:
     medios.csv             z, v, u, e^{2v}, e^{u}, afinidades, candidato más
                            favorecido y etiqueta externa
     candidatos.csv         a, b, t, e^{2b}, e^{t}
-    resumen.csv            menciones, eta0, verosimilitudes y validación
+    resumen.csv            menciones, xi0, verosimilitudes y validación
 
 y ``script/output/arg/parametros.md`` con los parámetros de todos los ajustes.
 
@@ -130,7 +130,7 @@ def fit(tensor: sb.MentionTensor, restarts: int, seed: int, dimensions: int = 2)
 
 
 def check_conventions(result: sb.NeutralFit) -> None:
-    z, a, b, v = result.z.to_numpy(), result.a.to_numpy(), result.b.to_numpy(), result.c.to_numpy()
+    z, a, b, v = result.z.to_numpy(), result.a.to_numpy(), result.b.to_numpy(), result.v.to_numpy()
     q = result.log_odds().to_numpy()
     gram = z.T @ z
     assert np.allclose(z.sum(axis=0), 0, atol=1e-10), f"sum(z) = {z.sum(axis=0)}"
@@ -151,7 +151,7 @@ def check_conventions(result: sb.NeutralFit) -> None:
 def affinity(result: sb.NeutralFit) -> pd.DataFrame:
     """z_i . a_j = q_ij - <q_.j>_i - v_i: cuánto más favorable que el promedio, más allá del tono."""
     q = result.log_odds()
-    values = (q - q.mean(axis=0)).sub(result.c, axis=0)
+    values = (q - q.mean(axis=0)).sub(result.v, axis=0)
     assert np.allclose(values, result.z.to_numpy() @ result.a.to_numpy().T, atol=1e-10)
     return values
 
@@ -367,7 +367,7 @@ def outlet_table(result: sb.NeutralFit, tensor: sb.MentionTensor) -> pd.DataFram
     labels = {**{o: "Supportive of the government" for o in GOVERNMENT}, **{o: "Critical of the government" for o in OPPOSITION}}
     d = result.n_dimensions
     table = pd.DataFrame({f"z_{k + 1}": result.z[f"dim_{k + 1}"] for k in range(d)})
-    table = table.assign(v=result.c, u=result.u, **{"e^2v": np.exp(2 * result.c), "e^u": np.exp(result.u)})
+    table = table.assign(v=result.v, u=result.u, **{"e^2v": np.exp(2 * result.v), "e^u": np.exp(result.u)})
     values = affinity(result)
     table = table.join(values.add_prefix("afinidad_"))
     table["candidato_favorecido"] = values.idxmax(axis=1).map(LABELS)
@@ -425,8 +425,8 @@ def run(case: str, dimensions: int, restarts: int, seed: int) -> tuple[dict, str
         "saturado": saturated,
         "menciones": tensor.n_mentions,
         "fraccion_neutras": counts[..., 1].sum() / counts.sum(),
-        "eta0": result.eta0,
-        "e^eta0": np.exp(result.eta0),
+        "xi0": result.xi0,
+        "e^xi0": np.exp(result.xi0),
         "log_likelihood_signo": result.log_likelihood_sign,
         "log_likelihood_evaluativo": result.log_likelihood_evaluative,
         "fraccion_varianza_eje_1": float(np.diag(result.z.to_numpy().T @ result.z.to_numpy())[0]),
@@ -434,14 +434,14 @@ def run(case: str, dimensions: int, restarts: int, seed: int) -> tuple[dict, str
         **{f"medios_favorecen_{s}": int(favored.get(s, 0)) for s in subjects.index},
     }
     pd.Series(summary).to_csv(outdir / "resumen.csv", header=False)
-    print(f"  eta0 = {result.eta0:.3f}")
+    print(f"  xi0 = {result.xi0:.3f}")
     print(subjects.round(3).to_string())
     print(f"  Figuras y tablas en {outdir}\n")
     section = (
         f"## {case}, {dimensions}D\n\n"
         f"{tensor.n_outlets} medios x {k} candidatos, {tensor.n_mentions} menciones"
         f" ({summary['fraccion_neutras']:.1%} neutras){', saturado' if saturated else ''}."
-        f" eta0 = {result.eta0:.3f} (e^eta0 = {np.exp(result.eta0):.3f})."
+        f" xi0 = {result.xi0:.3f} (e^xi0 = {np.exp(result.xi0):.3f})."
         f" Validación oficialismo/oposición: p = {test[2]:.4f}.\n\n"
         f"### Candidatos\n\n{markdown_table(subjects)}\n\n### Medios (ordenados por z_1)\n\n"
         f"{markdown_table(outlets.drop(columns=[c for c in outlets.columns if c.startswith('afinidad_')]))}\n\n"
@@ -468,7 +468,7 @@ def main() -> None:
     path = OUTPUT / "parametros.md"
     path.write_text(
         "# Parámetros inferidos, Argentina 2023\n\n"
-        "Modelo: q_ij = a_j . z_i + b_j + v_i (signo) y eta_ij = eta0 + u_i + t_j (evaluativo).\n"
+        "Modelo: q_ij = a_j . z_i + b_j + v_i (signo) y xi_ij = xi0 + u_i + t_j (evaluativo).\n"
         "Convenciones: sum(z) = sum(a) = sum(v) = sum(u) = sum(t) = 0, sum|z|^2 = 1, z^T z diagonal"
         " y decreciente, Página/12 con z_1 < 0.\n\n" + "".join(sections)
     )

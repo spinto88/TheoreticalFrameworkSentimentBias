@@ -1,8 +1,10 @@
 """
-Latent bias model: likelihood, gradient and parameter algebra.
+Original bias model: likelihood, gradient and parameter algebra.
 
-Pure NumPy — no pandas, no Pydantic, no I/O. This is the only module that
-needs to be read to verify the mathematics.
+Pure NumPy — no pandas, no Pydantic, no I/O. This is the earlier, simpler
+model, a single three-category multinomial; the model of the paper is in
+:mod:`sentiment_bias.model_neutral`, which reuses this module's parameter
+algebra (``pack``, ``unpack``, ``log_odds``), ``canonicalize`` and ``bic``.
 
 The model has D latent dimensions:
 

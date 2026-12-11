@@ -373,7 +373,7 @@ class TestSimulateNeutral:
         np.testing.assert_array_equal(first.counts, second.counts)
 
     def test_neutral_share_follows_evaluative_logit(self):
-        """With eta0 = -1, about 73% neutral — well above the original model's 1/3 ceiling."""
+        """With xi0 = -1, about 73% neutral — well above the original model's 1/3 ceiling."""
         from sentiment_bias import simulate_neutral
 
         tensor = simulate_neutral(
@@ -423,7 +423,7 @@ class TestNeutralRecovery:
     def test_recovers_known_parameters(self):
         """simulate_neutral with mostly-neutral coverage, fit_neutral, compare.
 
-        z is identified up to sign and scale; u, t and eta0 are identified
+        z is identified up to sign and scale; u, t and xi0 are identified
         exactly once centred, so they are compared directly.
         """
         from sentiment_bias import fit_neutral, simulate_neutral
@@ -436,12 +436,12 @@ class TestNeutralRecovery:
         u = rng.normal(scale=0.7, size=m)
         t = rng.normal(scale=0.5, size=k)
         u, t = u - u.mean(), t - t.mean()
-        eta0 = -0.5
+        xi0 = -0.5
 
         tensor = simulate_neutral(
-            z, a, b, eta0, u, t, n_mentions="poisson", mean_mentions=150, seed=0
+            z, a, b, xi0, u, t, n_mentions="poisson", mean_mentions=150, seed=0
         )
-        result = fit_neutral(tensor, n_restarts=3, seed=0)
+        result = fit_neutral(tensor, n_restarts=3, seed=0, outlet_tone=False)
 
         assert result.converged
         assert abs(np.corrcoef(result.z["dim_1"], z)[0, 1]) > 0.98
@@ -449,7 +449,7 @@ class TestNeutralRecovery:
         assert np.corrcoef(result.u, u)[0, 1] > 0.98
         np.testing.assert_allclose(result.u.to_numpy(), u, atol=0.25)
         np.testing.assert_allclose(result.t.to_numpy(), t, atol=0.10)  # SE(t_j) ~ 0.03
-        assert result.eta0 == pytest.approx(eta0, abs=0.05)
+        assert result.xi0 == pytest.approx(xi0, abs=0.05)
 
 
 class TestSimulateNeutralOutletTone:
@@ -457,19 +457,19 @@ class TestSimulateNeutralOutletTone:
         from sentiment_bias import simulate_neutral
 
         with pytest.raises(ValueError):
-            simulate_neutral(Z_1D, A_1D, B_1D, 0.0, U_1D, T_1D, c=np.zeros(3), n_mentions=10)
+            simulate_neutral(Z_1D, A_1D, B_1D, 0.0, U_1D, T_1D, v=np.zeros(3), n_mentions=10)
 
     def test_tone_shifts_sign_ratio_of_every_subject(self):
         from sentiment_bias import simulate_neutral
         from sentiment_bias.model import log_odds
 
-        c = np.array([0.5, -0.5])
+        v = np.array([0.5, -0.5])
         tensor = simulate_neutral(
-            Z_1D, A_1D, B_1D, 2.0, np.zeros(2), np.zeros(2), c=c, n_mentions=50_000, seed=0
+            Z_1D, A_1D, B_1D, 2.0, np.zeros(2), np.zeros(2), v=v, n_mentions=50_000, seed=0
         )
         counts = tensor.counts
         q_hat = 0.5 * np.log(counts[..., 2] / counts[..., 0])
-        expected = log_odds(Z_1D[:, None], A_1D[:, None], B_1D) + c[:, None]
+        expected = log_odds(Z_1D[:, None], A_1D[:, None], B_1D) + v[:, None]
         np.testing.assert_allclose(q_hat, expected, atol=0.05)
 
 
@@ -487,17 +487,17 @@ class TestNeutralRecoveryOutletTone:
         a = np.array([1.2, -1.0, 0.8, -0.6])
         a = a - a.mean()
         b = rng.normal(0, 0.3, k)
-        c = rng.normal(0, 0.6, m)
-        c = c - c.mean()
+        v = rng.normal(0, 0.6, m)
+        v = v - v.mean()
         u = rng.normal(0, 0.5, m)
         tensor = simulate_neutral(
-            z, a, b, -0.4, u - u.mean(), np.linspace(-0.3, 0.3, k), c=c,
+            z, a, b, -0.4, u - u.mean(), np.linspace(-0.3, 0.3, k), v=v,
             n_mentions="poisson", mean_mentions=300, seed=1,
         )
         result = fit_neutral(tensor, n_restarts=5, seed=0, outlet_tone=True)
 
-        q_true = sign_log_odds(z[:, None], a[:, None], b, c)
+        q_true = sign_log_odds(z[:, None], a[:, None], b, v)
         assert result.converged
         assert pearsonr(result.log_odds().to_numpy().ravel(), q_true.ravel()).statistic > 0.98
         assert abs(pearsonr(result.z["dim_1"], z).statistic) > 0.98
-        assert pearsonr(result.c, c).statistic > 0.97
+        assert pearsonr(result.v, v).statistic > 0.97

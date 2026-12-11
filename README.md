@@ -11,62 +11,85 @@ It depends only on numpy, scipy and pandas.  Requires Python 3.10 or newer.  The
 
 ---
 
-## The Model
+## The model
 
-The log-odds of a positive vs. negative mention for outlet *i* covering subject *j* is
-
-```
-q_ij = z[i] · a[j] + b[j]
-```
-
-and the mention counts for that pair follow a three-category multinomial:
+Every mention of subject *j* (a candidate, say) by outlet *i* is negative, neutral or positive.  The model describes the counts of each (outlet, subject) pair in two parts that share no parameters: whether a mention is **evaluative** (positive or negative) rather than neutral, and, given that it is evaluative, whether it is **positive** or negative.
 
 ```
-P(negative) = exp(-q_ij) / Z      P(neutral) = 1 / Z      P(positive) = exp(q_ij) / Z
-Z = exp(-q_ij) + 1 + exp(q_ij)
+P(evaluative)             = expit(ξ_ij)       ξ_ij = ξ0 + u[i] + t[j]
+P(positive | evaluative)  = expit(2 q_ij)     q_ij = z[i] · a[j] + b[j] + v[i]
 ```
+
+so `P(neutral) = 1 − expit(ξ_ij)` and `P(±) = expit(ξ_ij) · expit(±2 q_ij)`.  Equivalently, with `n_eval = n_pos + n_neg`, each cell is two independent binomials:
+
+```
+n_eval ~ Bin(n,      expit(ξ_ij))      evaluative vs. neutral
+n_pos  ~ Bin(n_eval, expit(2 q_ij))    positive vs. negative, among the evaluative
+```
+
+The derivation (maximum entropy with constraints on the first two moments of the sentiment, then a reparametrisation that decouples them) is in the paper.
 
 ### Parameters
 
-| Parameter | Shape | Interpretation |
-|-----------|-------|----------------|
-| `z[i]` | vector of length *D*, one per outlet | Latent bias for outlet *i*. Has no standalone direction — its sign only becomes meaningful in combination with `a[j]`. |
-| `a[j]` | vector of length *D*, one per subject | Discrimination parameter for subject *j*. Controls how strongly outlet bias influences sentiment toward this subject. If `z[i] · a[j] > 0` the outlet reinforces positive sentiment; if `< 0` it reinforces negative sentiment. Larger `\|a[j]\|` amplifies the effect. |
-| `b[j]` | scalar, one per subject | Baseline sentiment for subject *j*, independent of which outlet covers it, and shared across all dimensions. |
+In the code `ξ` is spelled `xi`; every other name is the paper's.
 
-*D* is the number of latent dimensions (`n_dimensions`); each dimension couples `z[i,d]` only with `a[j,d]`.  `D=1` recovers the original scalar model.
+| Parameter | Code | Shape | Interpretation |
+|---|---|---|---|
+| `z[i]` | `fit.z` | vector of length *D*, one per outlet | Ideological position of outlet *i*. Has no standalone direction — its sign only becomes meaningful in combination with `a[j]`. |
+| `a[j]` | `fit.a` | vector of length *D*, one per subject | Ideological position of subject *j*. If `z[i] · a[j] > 0` the outlet is aligned with the subject and leans positive; if `< 0`, negative. |
+| `b[j]` | `fit.b` | scalar, one per subject | Context: how favourably subject *j* is covered by every outlet alike. |
+| `v[i]` | `fit.v` | scalar, one per outlet | Tone: how positive outlet *i* is with every subject alike (a sensationalist or denunciatory style). |
+| `ξ0` | `fit.xi0` | scalar | Global logit of the evaluative (non-neutral) share. |
+| `u[i]` | `fit.u` | scalar, one per outlet | Valence propensity. **High `u` means more evaluative, i.e. fewer neutrals.** Net of `t`, so not the ranking of raw neutral shares. |
+| `t[j]` | `fit.t` | scalar, one per subject | Valence the subject draws. |
+
+*D* is the number of latent dimensions (`n_dimensions`); each dimension couples `z[i,d]` only with `a[j,d]`.
+
+`q` is a clean positive-vs-negative log-odds: it is fitted on evaluative mentions only, so it does not depend on how many neutral mentions there are — nor on the threshold the sentiment classifier uses for neutrality.
 
 ### Estimation
 
-Parameters are estimated by maximising a **penalised log-likelihood** with Gaussian (L2) regularisation on all parameters, using SciPy's **L-BFGS-B** with an analytical gradient and box constraints `[-5, 5]`.
+`fit_neutral` maximises a **penalised log-likelihood**: a Gaussian prior of standard deviation 1 (an L2 penalty) on every parameter except `ξ0`, using SciPy's **L-BFGS-B** with an analytical gradient and box constraints `[-5, 5]`.  The two parts share no parameters, so they are maximised separately:
 
-The objective is non-convex, so the solver can settle into different local minima depending on its initialisation.  Use `n_restarts` to run several independent restarts and keep the best; `fit.losses` reports every restart's final loss, which tells you whether they agreed.
+- **Sign part** (`z`, `a`, `b`, `v`) — non-convex, so the solver can settle into different local minima depending on its initialisation.  `n_restarts` runs several independent restarts and keeps the best; `fit.losses` reports every restart's final loss, which tells you whether they agreed.
+- **Evaluative part** (`ξ0`, `u`, `t`) — concave, so one run suffices.
+
+`prior_scale=σ` changes the width of the prior and `prior_scale=None` makes it flat (bounded only by the box); the paper uses these only for the sensitivity analysis.  With a flat prior, cells with no mentions of one sign push `q` to the box bounds.
+
+With `k <= D + 1` subjects the sign part is saturated — as many parameters as cells — so the tone `v` cannot be told apart from the rest; pass `outlet_tone=False` to drop it.
 
 ### What the model does and does not pin down
 
-The likelihood is invariant under the whole affine group
+`q` and `ξ` are what the data determine.  How they split into parameters is fixed by conventions, which `fit_neutral` applies after optimising — picking one representative of each equivalence class while leaving every `q_ij` and `ξ_ij` untouched.
+
+For `z`, `a` and `b` the likelihood is invariant under the whole affine group
 
 ```
 z → A(z − c)        a → A⁻ᵀa        b → b + cᵀa
 ```
 
-for any invertible `A` — that is `D² + D` free parameters. The L2 penalty is *not* invariant under a general `A`, and removes almost all of it, but it **is** invariant under orthogonal `A`. What stays undetermined is therefore exactly **`O(D)`: rotations and reflections**. For `D = 1` that is just the sign; for `D = 2` it is a rotation plus reflections.
+for any invertible `A` — that is `D² + D` free parameters. The L2 penalty is *not* invariant under a general `A`, and removes almost all of it, but it **is** invariant under orthogonal `A`. What stays undetermined is therefore exactly **`O(D)`: rotations and reflections**. For `D = 1` that is just the sign; for `D = 2` it is a rotation plus reflections.  The tone adds two more symmetries (`a → a + g, v → v − z·g` and `v → v + h, b → b − h`), and the evaluative part has the additive ones `u → u + h, ξ0 → ξ0 − h` (likewise `t`).
 
-Because of this, `fit` canonicalizes its output — picking one representative of the equivalence class, leaving every `q_ij` untouched:
+The conventions:
 
 | | |
 |---|---|
 | `sum(z) = 0` along each dimension | the shift absorbed into `b` |
+| `sum(a) = 0` along each dimension | the shift absorbed into `v` |
+| `sum(v) = 0` | the level absorbed into `b` |
+| `sum(u) = sum(t) = 0` | the levels absorbed into `ξ0` |
 | `z` rotated to its principal axes | `zᵀz` diagonal, entries in decreasing order |
 | `sum(z²) = 1` over all dimensions | one global factor, absorbed into `a` |
 | reflections fixed | dimension 1 by `sign_reference_outlet`, the rest by their largest component |
+
+With the three centrings, the split of `q` is a two-way analysis of variance: `b[j]` is the average of `q_ij` over outlets (context), `v[i]` the average over subjects of `q_ij − b[j]` (tone), and `z[i] · a[j]` what is left, with zero row and column means (alignment).  "Average" means over the outlets and subjects in the sample, so `b` and `v` depend on the sample, like the scale of `z` (see [Comparing two fits](#comparing-two-fits)).  The same holds for `ξ`, with `ξ0` the grand mean and `u`, `t` the row and column deviations.
 
 The scale is one global factor rather than one per column on purpose: the *ratios* between the eigenvalues of `zᵀz` are rotation-invariant, hence identified, and say how much each dimension carries. Normalising each column separately would destroy them.
 
 Two things worth knowing:
 
 - This is unit **norm**, not unit variance. With zero mean the two are mutually exclusive — `sum(z²) = m · var(z)` — so `var(z) = 1/m` and `a` is `√m` times larger than under unit variance.
-- Canonicalization runs *after* the optimisation, so it is purely a change of representation. The `[-5, 5]` box constrains the raw parameter vector, not the reported `a`. It also means the reported parameters are no longer at the penalised optimum, which is why `fit.loss` cannot be recomputed from them — use `fit.log_likelihood` for that (see below).
+- Canonicalization runs *after* the optimisation, so it is purely a change of representation. The `[-5, 5]` box constrains the raw parameter vector, not the reported `a`. It also means the reported sign-part parameters are no longer at the penalised optimum, which is why `loss_sign` cannot be recomputed from them — use `log_likelihood` for that (see below).  The evaluative part is not affected: `ξ0` is unpenalised, so the penalised optimum already satisfies `sum(u) = sum(t) = 0`.
 
 **With `D > 1`, do not read the orthogonality as a finding.** The dimensions come out uncorrelated because the coordinates were chosen that way, not because the data say so. The correlation between dimensions is not observable at all: the same mention counts, byte for byte, are generated by a parametrisation with `corr(z₁,z₂) = +0.914` and by its orthogonal rotation with `corr = 0.000`. No estimator can tell them apart, with or without regularisation — and note the regularisation is what *narrows* the ambiguity from `D²+D` parameters down to `O(D)`, not what causes it.
 
@@ -74,13 +97,23 @@ What **is** identified in `D > 1`: the eigenvalues of `zᵀz`, the subspace `z` 
 
 ### Three numbers, three meanings
 
-| Attribute | What it is | Reproducible from the reported `z`/`a`/`b`? |
+| Attribute | What it is | Reproducible from the reported parameters? |
 |---|---|---|
-| `fit.loss` | negative **penalised** log-likelihood at the optimiser's solution | no — canonicalization changes the penalty term |
-| `fit.log_likelihood` | **unpenalised** log-likelihood | yes, and it is gauge-invariant |
-| `fit.bic` | model-selection criterion, computed from `loss` | — |
+| `fit.loss_sign`, `fit.loss_evaluative` | negative **penalised** log-likelihood of each part at the optimiser's solution | no — canonicalization changes the penalty term |
+| `fit.log_likelihood` | **unpenalised** log-likelihood, `log_likelihood_sign + log_likelihood_evaluative` | yes, and it is gauge-invariant |
+| `fit.bic` | model-selection criterion, computed from the two losses | — |
 
-`log_likelihood` depends on the parameters only through `q`, so canonicalizing, rotating or reflecting leaves it unchanged. It is the number to quote alongside published parameters.
+`log_likelihood` depends on the parameters only through `q` and `ξ`, so canonicalizing, rotating or reflecting leaves it unchanged. It is the number to quote alongside published parameters.
+
+### The original model
+
+The package also keeps the earlier, simpler model as `fit` / `simulate` (returning a `BiasFit`): a single three-category multinomial with
+
+```
+P(negative) ∝ exp(−q_ij)      P(neutral) ∝ 1      P(positive) ∝ exp(q_ij)      q_ij = z[i] · a[j] + b[j]
+```
+
+It is the special case `v = 0`, `ξ_ij = log(2 cosh q_ij)`, and it caps the neutral share at `1 / (e^q + 1 + e^-q) ≤ 1/3`.  An outlet that writes descriptively then has a small net sentiment, so its `q` — and hence its `z` — is pulled towards zero even when its positive/negative ratio is lopsided: `z` mixes *how biased* an outlet is with *how opinionated* its style is.  On synthetic data with 64% neutral mentions (30 outlets, 5 subjects, ~150 mentions per cell), `fit_neutral` without tone recovered `z` with correlation 0.993 against the truth; `fit` on the same counts reached 0.848, and its log-likelihood was lower by ~7360.  Both log-likelihoods omit the same multinomial coefficient, so the two models can be compared on the same data.  Its gauge is the same as the sign part's, minus the tone conventions.
 
 ---
 
@@ -122,7 +155,7 @@ The JSON equivalent wraps the same records in a `data` key (a bare list of recor
 
 ### Wide layout
 
-One row per (outlet, subject) pair — the tensor with its last axis unrolled.  Accepted by `fit` and produced by `tensor.to_frame("wide")`.
+One row per (outlet, subject) pair — the tensor with its last axis unrolled.  Accepted by `fit_neutral` and produced by `tensor.to_frame("wide")`.
 
 ```
 outlet,subject,negative,neutral,positive
@@ -160,7 +193,7 @@ Now use it from any notebook or script, with no `sys.path` juggling:
 ```python
 import sentiment_bias as sb
 
-fit = sb.fit(sb.read_csv("mentions.csv"))
+fit = sb.fit_neutral(sb.read_csv("mentions.csv"))
 ```
 
 If your notebook runs on a different kernel than this virtual environment, register it once:
@@ -193,15 +226,18 @@ can be deleted.
 import sentiment_bias as sb
 
 tensor = sb.read_json("data/DataSample/input.json")   # or read_csv(...), or a DataFrame
-fit = sb.fit(tensor, n_dimensions=1, n_restarts=10, seed=0)
+fit = sb.fit_neutral(tensor, n_dimensions=1, n_restarts=10, seed=0)
 
-fit.z            # outlet bias, DataFrame indexed by outlet, one column per dimension
-fit.subjects     # a and b, DataFrame indexed by subject
-fit.loss, fit.bic
+fit.outlets             # z, v and u, one row per outlet
+fit.subjects            # a, b and t, one row per subject
+fit.xi0
+fit.log_odds()          # q_ij, outlets × subjects
+fit.neutral_fraction()  # fitted P(neutral), outlets × subjects
+fit.log_likelihood, fit.bic
 print(fit.summary())
 ```
 
-`fit` accepts anything `to_tensor` understands: a `MentionTensor`, a wide or long DataFrame, a raw `(m, k, 3)` array, or a list of mention records.
+`fit_neutral` accepts anything `to_tensor` understands: a `MentionTensor`, a wide or long DataFrame, a raw `(m, k, 3)` array, or a list of mention records.  `sign_reference_outlet` names the outlet whose `z` (first dimension) is made positive.
 
 ## Generating synthetic data
 
@@ -211,17 +247,22 @@ The generative direction is a first-class part of the package — simulate with 
 import numpy as np, sentiment_bias as sb
 from scipy.stats import spearmanr
 
-z = np.linspace(-2, 2, 50)        # 50 outlets
-a = np.linspace(-1, 1, 6)         # 6 subjects
-b = np.random.default_rng(0).normal(0, 0.05, 6)
+rng = np.random.default_rng(0)
+m, k = 30, 5                                   # outlets, subjects
+z = np.linspace(-2, 2, m)
+a = np.array([1.0, -1.0, 0.5, -0.5, 0.0])
+b = rng.normal(0, 0.3, k)
+v = rng.permutation(np.linspace(-0.5, 0.5, m))
+u = np.linspace(-1, 1, m)
+t = np.linspace(-0.5, 0.5, k)
 
-tensor = sb.simulate(z, a, b, n_mentions="poisson", mean_mentions=100, seed=123457)
-fit = sb.fit(tensor, n_dimensions=1, n_restarts=5, seed=1)
+tensor = sb.simulate_neutral(z, a, b, -0.5, u, t, v=v, n_mentions="poisson", mean_mentions=150, seed=1)
+fit = sb.fit_neutral(tensor, n_restarts=5, seed=1)
 
-abs(spearmanr(z, fit.z["dim_1"]).statistic)    # ≈ 0.99
+abs(spearmanr(z, fit.z["dim_1"]).statistic)    # ≈ 0.996
 ```
 
-`n_mentions` takes three forms:
+The fourth argument of `simulate_neutral` is `ξ0`; leave out `v` to simulate without tone.  `n_mentions` takes three forms:
 
 | Value | Meaning |
 |---|---|
@@ -266,73 +307,20 @@ And conveniently, *"is this outlet more favourable to this candidate?"* **is** `
 
 Dispersion is the one thing this gauge cannot carry: `sum(z²) = 1` by construction, so the fitted spread is identical no matter how polarised the period truly was (verified: true `sd(z)` of 0.298 and 1.791 both give fitted `sd(z) = 0.1826`). The information is not lost, it moves into `a`. To measure polarisation change you need either a gauge-invariant functional of `q`, or to fix the scale externally by holding some subjects' `(a, b)` fixed across fits — standard anchor-item linking, not currently implemented here.
 
-## Modelling neutral mentions
-
-The model above cannot represent mostly-neutral coverage: with `P(c) ∝ exp(q c)` the neutral share is `1 / (e^q + 1 + e^-q) ≤ 1/3`, with equality only at `q = 0`. Worse, an outlet that writes descriptively has a small net sentiment, so its `q` — and hence its `z` — is pulled towards zero even when its positive/negative ratio is lopsided. `z` ends up mixing *how biased* an outlet is with *how opinionated* its style is.
-
-`fit_neutral` / `simulate_neutral` implement this extension (derived in the paper) alongside the original model rather than replacing it. Adding the second-moment constraint and reparametrising factorises each cell into two independent binomials:
-
-```
-n_eval ~ Bin(n,      expit(eta_ij))    eta_ij = eta0 + u[i] + t[j]       evaluative vs. neutral
-n_pos  ~ Bin(n_eval, expit(2 q_ij))    q_ij   = z[i] · a[j] + b[j]       sign, given evaluative
-```
-
-| Parameter | Shape | Interpretation |
-|---|---|---|
-| `z`, `a`, `b` | as before | Same functional form, but fitted on evaluative mentions only: `q` is now a clean positive-vs-negative log-odds, independent of the neutral rate — and of the classifier's neutrality threshold. |
-| `eta0` | scalar | Global logit of the evaluative (non-neutral) share. |
-| `u[i]` | one per outlet | Evaluative propensity. **High `u` means more evaluative, i.e. fewer neutrals.** Net of `t`, so not the ranking of raw neutral shares. |
-| `t[j]` | one per subject | Evaluative charge the subject draws. |
-
-```python
-nfit = sb.fit_neutral(tensor, n_dimensions=1, n_restarts=10, seed=0)
-nfit.outlets             # z and u, one row per outlet
-nfit.subjects            # a, b and t, one row per subject
-nfit.neutral_fraction()  # fitted P(neutral), outlets × subjects
-nfit.log_odds()          # q_ij, as for BiasFit
-
-tensor = sb.simulate_neutral(z, a, b, eta0, u, t, n_mentions=100, seed=0)
-```
-
-The two blocks share no parameters and are maximised separately:
-
-- **Sign block** — same L2 penalty, `[-5, 5]` box, restarts and `canonicalize` as `fit`. So the identifiability story above carries over unchanged: the residual ambiguity is `O(D)` and the reported gauge is the same (`sum(z) = 0`, principal axes, `sum(z²) = 1`). Whitening `Z` and diagonalising `AᵀA` instead would destroy the identified eigenvalue ratios of `zᵀz`.
-- **Evaluative block** — concave, so one run suffices. Its only degeneracy is additive (`u → u + c`, `η₀ → η₀ − c`, likewise `t`), fixed by `sum(u) = sum(t) = 0`. `u` and `t` carry the L2 penalty but `η₀` does not, which makes the penalised optimum satisfy those constraints on its own — so unlike the sign block, centring does not move the solution off the optimum.
-
-`nfit.log_likelihood` (the sum of `log_likelihood_sign` and `log_likelihood_evaluative`) omits the same multinomial coefficient as `BiasFit.log_likelihood`, so the two models can be compared on the same data. The original model is the special case `eta_ij = log(2 cosh q_ij)`.
-
-### Outlet tone
-
-`fit_neutral(..., outlet_tone=True)` adds one parameter per outlet to the sign block:
-
-```
-q_ij = z[i] · a[j] + b[j] + c[i]
-```
-
-`c[i]` absorbs how positive or negative an outlet is with *every* subject alike — a sensationalist or denunciatory style — so that `z` measures only how differently the outlet treats the subjects. Without it, that tone leaks into `z` whenever `sum(a) != 0`. It adds one symmetry (`a → a + g`, `c → c − z·g`), fixed by `sum_j a[j] = 0`, plus `sum_i c[i] = 0`; with these, `b[j]` is still the average of `q` over outlets and `c[i]` the average over subjects of `q_ij − b[j]`. `nfit.c` is `None` when the tone is not fitted.
-
-With `k <= D + 1` subjects the sign block becomes saturated — one parameter per cell and outlet — so the tone is only a testable addition when there are more subjects than `D + 1` (e.g. 1D with 3 or more subjects).
-
-On synthetic data with 64% neutral mentions (30 outlets, 5 subjects, ~150 mentions per cell), `fit_neutral` recovered `z` with correlation 0.993 against the truth and `u`, `t` with 0.994 and 0.999; `fit` on the same counts reached 0.848 for `z`, and its log-likelihood was lower by ~7360.
-
-### Prior scale
-
-Both blocks carry a Gaussian prior of standard deviation 1 on every parameter except `eta0` — the L2 penalty above, and the model of the paper.  `fit_neutral(..., prior_scale=σ)` changes its width, and `prior_scale=None` makes it flat (bounded only by the `[-5, 5]` box); this is what the prior-sensitivity analysis uses.  With a flat prior, cells with no mentions of one sign push `q` to the box bounds.
-
 ## What the package exports
 
 | Name | Purpose |
 |---|---|
-| `fit` | Estimate parameters from mention counts |
-| `fit_neutral` | Estimate the neutral-aware model |
-| `simulate`, `thin` | Draw synthetic counts; subsample counts |
-| `simulate_neutral` | Draw synthetic counts from the neutral-aware model |
-| `BiasFit`, `NeutralFit` | Fitted parameters and diagnostics |
+| `fit_neutral` | Estimate the model of the paper |
+| `simulate_neutral` | Draw synthetic counts from the model of the paper |
+| `thin` | Subsample counts |
+| `NeutralFit` | Fitted parameters and diagnostics |
+| `fit`, `simulate`, `BiasFit` | The same for [the original model](#the-original-model) |
 | `MentionTensor` | The `(m, k, 3)` count container |
 | `to_tensor`, `from_wide`, `from_long`, `from_records`, `from_array` | Build a tensor from any input shape |
 | `read_csv`, `read_json` | Load counts from disk |
-| `model` | The raw likelihood, gradient, BIC and canonicalization functions |
-| `model_neutral` | Likelihoods and gradients of the neutral-aware model's two blocks |
+| `model_neutral` | Likelihoods, gradients and canonicalization of the two parts of the model |
+| `model` | The same for the original model, plus the gauge shared by both |
 
 ---
 
@@ -374,7 +362,7 @@ python script/us_analysis.py
 python script/arg_analysis.py
 ```
 
-Each script documents its options in its docstring (`python script/<name>.py --help`).  Some composite figures are assembled with `pdflatex`, and the export scripts use `pdftoppm` (poppler) and `pandoc`; those must be on the `PATH`.
+Each script documents its options in its docstring (`python script/<name>.py --help`).  The export scripts use `pdftoppm` (poppler) and `pandoc`, which must be on the `PATH`.
 
 ---
 
@@ -393,7 +381,7 @@ pytest
 pytest -m "not slow"              # skip the end-to-end recovery tests
 ```
 
-Tests that exercise `fit` mock the solver rather than optimising, so the suite stays fast and deterministic.  The end-to-end recovery tests that do run the optimiser are marked `slow`.
+Tests that exercise `fit` and `fit_neutral` mock the solver rather than optimising, so the suite stays fast and deterministic.  The end-to-end recovery tests that do run the optimiser are marked `slow`.
 
 ## Project structure
 
@@ -405,12 +393,12 @@ Tests that exercise `fit` mock the solver rather than optimising, so the suite s
 │   ├── DataUS/                   # United States, 2016–2024
 │   └── DataArg/                  # Argentina, 2023
 ├── src/sentiment_bias/
-│   ├── model.py                  # likelihood, gradient, BIC, canonicalization
-│   ├── model_neutral.py          # neutral-aware model: sign and evaluative blocks
+│   ├── model_neutral.py          # model of the paper: sign and evaluative parts
+│   ├── model.py                  # original model; BIC and the shared canonicalization
 │   ├── data.py                   # MentionTensor, conversions, loaders
 │   ├── results.py                # BiasFit, NeutralFit
-│   ├── estimate.py               # fit(), fit_neutral()
-│   └── simulate.py               # simulate(), simulate_neutral(), thin()
+│   ├── estimate.py               # fit_neutral(), fit()
+│   └── simulate.py               # simulate_neutral(), simulate(), thin()
 ├── script/                       # reproduces the figures of the paper
 └── tests/
 ```

@@ -46,7 +46,7 @@ LEGEND = {"z": r"Ideological position ($z_i$)", "v": r"Tone ($e^{2v_i}$)", "u": 
 
 
 def outlet_parameters(result: sb.NeutralFit) -> pd.DataFrame:
-    return pd.DataFrame({"z": result.z["dim_1"], "v": result.c, "u": result.u})
+    return pd.DataFrame({"z": result.z["dim_1"], "v": result.v, "u": result.u})
 
 
 def main() -> None:

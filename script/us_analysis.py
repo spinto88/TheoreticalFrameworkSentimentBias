@@ -3,7 +3,7 @@
 Modelo (1D), con ``sb.fit_neutral(..., outlet_tone=True)``:
 
     signo        q_ij   = a_j z_i + b_j + v_i     P(+ | evaluativa) = expit(2 q_ij)
-    evaluativo   eta_ij = eta0 + u_i + t_j         P(evaluativa)     = expit(eta_ij)
+    evaluativo   xi_ij  = xi0 + u_i + t_j         P(evaluativa)     = expit(xi_ij)
 
     z_i  posición ideológica del medio       a_j  posición del candidato
     v_i  tono del medio (igual con todos)    b_j  contexto del candidato
@@ -39,7 +39,7 @@ Por año, en ``script/output/us/<año>/``:
     Figure_a_b.pdf         candidatos en el plano (a, e^{2b}), coloreados por partido
     medios.csv            z, v, u, e^{2v}, e^{u} por medio, con menciones y etiquetas MB/FC
     candidatos.csv        a, b, t, e^{2b}, e^{t} por candidato
-    resumen.csv           eta0, log-verosimilitudes, robustez y validación
+    resumen.csv           xi0, log-verosimilitudes, robustez y validación
 
 y ``script/output/us/parametros.md`` con todos los parámetros de los años
 corridos. Las figuras del suplementario se copian además, con nombres únicos,
@@ -107,7 +107,7 @@ def fit(tensor: sb.MentionTensor, restarts: int, seed: int, outlet_tone: bool = 
 
 def check_conventions(result: sb.NeutralFit) -> None:
     """Falla con AssertionError si el ajuste no respeta las convenciones del paper."""
-    z, a, b, v = result.z["dim_1"], result.a["dim_1"], result.b, result.c
+    z, a, b, v = result.z["dim_1"], result.a["dim_1"], result.b, result.v
     q = result.log_odds()
     assert np.isclose(z.sum(), 0, atol=1e-10), f"sum(z) = {z.sum():.3e}"
     assert np.isclose((z**2).sum(), 1, atol=1e-10), f"sum(z^2) = {(z**2).sum():.10f}"
@@ -198,7 +198,7 @@ def set_odds_label(ax, label: str) -> None:
 def plot_tone(result: sb.NeutralFit, path: Path) -> None:
     """e^{2v_i}: cuántas veces más (o menos) positivas que negativas que el medio promedio."""
     fig, ax = plt.subplots(figsize=(8, 3.5), dpi=300)
-    odds_bars(ax, result.c, r"$e^{2v_i}$", plt.cm.RdYlGn, 9 if len(result.c) > 30 else 10, factor=2)
+    odds_bars(ax, result.v, r"$e^{2v_i}$", plt.cm.RdYlGn, 9 if len(result.v) > 30 else 10, factor=2)
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
@@ -285,7 +285,7 @@ def plot_evaluative_composite(result: sb.NeutralFit, raw: pd.DataFrame, year: in
     ax_z, ax_v = fig.add_subplot(grid[0, :]), fig.add_subplot(grid[1, :])
     ax_a, ax_b = fig.add_subplot(grid[2, :2]), fig.add_subplot(grid[2, 2:])
     bars(ax_z, result.z["dim_1"], "z", plt.cm.bwr, label_size)
-    odds_bars(ax_v, result.c, r"$e^{2v}$", plt.cm.RdYlGn, label_size, factor=2)
+    odds_bars(ax_v, result.v, r"$e^{2v}$", plt.cm.RdYlGn, label_size, factor=2)
     order = result.a["dim_1"].sort_values().index
     names = [CANDIDATE_NAMES.get(s, s) for s in order]
     amax = np.abs(result.a["dim_1"]).max()
@@ -394,7 +394,7 @@ def outlets_to_label(result: sb.NeutralFit, tensor: sb.MentionTensor, per_side: 
     más bajo), después los de REPRESENTATIVE presentes y por último los de más
     menciones.
     """
-    z, v = result.z["dim_1"], result.c
+    z, v = result.z["dim_1"], result.v
     mentions = pd.Series(tensor.counts.sum(axis=(1, 2)), index=tensor.outlets)
     chosen = []
     for side in (z[z < 0].index, z[z >= 0].index):
@@ -428,7 +428,7 @@ def separate_labels(fig, texts, step: float = 0.5, iterations: int = 400) -> Non
 
 def plot_z_v(result: sb.NeutralFit, tensor: sb.MentionTensor, year: int, path: Path) -> None:
     """Medios en el plano (z, v): posición ideológica contra tono, coloreados por z."""
-    z, v = result.z["dim_1"], result.c
+    z, v = result.z["dim_1"], result.v
     zmax = np.abs(z).max()
     fig, ax = plt.subplots(figsize=(6.0, 4.4), dpi=300)
     ax.axhline(0, color="grey", linewidth=0.75, alpha=0.75)
@@ -533,7 +533,7 @@ def plot_outlet_odds(result: sb.NeutralFit, path: Path) -> None:
     """Fig. del SM, medios: tono e^{2v_i} (arriba) y propensión evaluativa e^{u_i} (abajo), cada uno ordenado."""
     m = len(result.z)
     fig, (top, bottom) = plt.subplots(2, 1, figsize=(8, 7.2), dpi=300)
-    odds_bars(top, result.c, r"Tone ($e^{2v_i}$)", plt.cm.RdYlGn, 8.5 if m > 30 else 10, factor=2)
+    odds_bars(top, result.v, r"Tone ($e^{2v_i}$)", plt.cm.RdYlGn, 8.5 if m > 30 else 10, factor=2)
     odds_bars(bottom, result.u, r"Valence propensity ($e^{u_i}$)", plt.cm.PuOr, 8.5 if m > 30 else 10)
     for ax, letter in zip((top, bottom), "ab"):  # adentro: el nombre del eje y llega hasta arriba
         ax.text(0.01, 0.96, f"({letter})", transform=ax.transAxes, size=11, fontweight="bold", va="top")
@@ -594,9 +594,9 @@ def outlet_table(result: sb.NeutralFit, tensor: sb.MentionTensor, raw: pd.DataFr
     counts = tensor.counts
     table = pd.DataFrame({
         "z": result.z["dim_1"],
-        "v": result.c,
+        "v": result.v,
         "u": result.u,
-        "e^2v": np.exp(2 * result.c),
+        "e^2v": np.exp(2 * result.v),
         "e^u": np.exp(result.u),
         "menciones": counts.sum(axis=(1, 2)),
         "fraccion_neutras": counts[..., 1].sum(axis=1) / counts.sum(axis=(1, 2)),
@@ -635,7 +635,7 @@ def markdown(year: int, summary: dict, outlets: pd.DataFrame, subjects: pd.DataF
     return (
         f"## {year}\n\n"
         f"{summary['medios']} medios x {summary['candidatos']} candidatos, {summary['menciones']} menciones"
-        f" ({summary['fraccion_neutras']:.1%} neutras). eta0 = {summary['eta0']:.3f}.\n\n"
+        f" ({summary['fraccion_neutras']:.1%} neutras). xi0 = {summary['xi0']:.3f}.\n\n"
         f"### Candidatos\n\n{fmt(subjects)}\n\n"
         f"### Medios (ordenados por z)\n\n"
         f"{fmt(outlets[['z', 'v', 'u', 'e^2v', 'e^u', 'menciones', 'fraccion_neutras', 'media_bias', 'bias_value', 'factual_value']])}\n\n"
@@ -679,11 +679,11 @@ def main() -> None:
         rho_bias = plot_validation(result, raw, year, outdir / "Figure3.pdf")
         plot_outlet_odds(result, outdir / "FigureS_outlets.pdf")
         plot_subject_odds(result, outdir / "FigureS_candidates.pdf")
-        export_supplementary(year, outdir)
         validation = validation_stats(result, plain, raw)
         for key, value in validation.items():
             print(f"  {key} = {value:.4g}")
         plot_figure2(result, outdir / "Figure2.pdf")
+        export_supplementary(year, outdir)  # después de Figure2.pdf, que copia en los años del SM
         plot_z_v(result, tensor, year, outdir / "Figure_z_v.pdf")
         plot_a_b(result, year, outdir / "Figure_a_b.pdf")
         print(f"  Spearman(u, confiabilidad MB/FC) = {rho_factual:.4f} ({n_factual} medios)")
@@ -698,8 +698,8 @@ def main() -> None:
             "candidatos": tensor.n_subjects,
             "menciones": tensor.n_mentions,
             "fraccion_neutras": counts[..., 1].sum() / counts.sum(),
-            "eta0": result.eta0,
-            "e^eta0": np.exp(result.eta0),
+            "xi0": result.xi0,
+            "e^xi0": np.exp(result.xi0),
             "log_likelihood": result.log_likelihood,
             "log_likelihood_signo": result.log_likelihood_sign,
             "log_likelihood_evaluativo": result.log_likelihood_evaluative,
@@ -711,9 +711,9 @@ def main() -> None:
             "spearman_z_mbfc": rho_bias,
             **validation,
             "spearman_u_factual": rho_factual,
-            "spearman_z_v": spearmanr(result.z["dim_1"], result.c).statistic,
+            "spearman_z_v": spearmanr(result.z["dim_1"], result.v).statistic,
             "spearman_z_u": spearmanr(result.z["dim_1"], result.u).statistic,
-            "spearman_v_u": spearmanr(result.c, result.u).statistic,
+            "spearman_v_u": spearmanr(result.v, result.u).statistic,
         }
         pd.Series(summary).to_csv(outdir / "resumen.csv", header=False)
         summaries.append(summary)
@@ -723,7 +723,7 @@ def main() -> None:
     path = OUTDIR / "parametros.md"
     path.write_text(
         "# Parámetros inferidos, EE.UU.\n\n"
-        "Modelo: q_ij = a_j z_i + b_j + v_i (signo) y eta_ij = eta0 + u_i + t_j (evaluativo), 1D.\n"
+        "Modelo: q_ij = a_j z_i + b_j + v_i (signo) y xi_ij = xi0 + u_i + t_j (evaluativo), 1D.\n"
         "Convenciones: sum(z) = sum(a) = sum(v) = sum(u) = sum(t) = 0, sum(z^2) = 1, Breitbart con z > 0.\n\n"
         + "".join(sections)
     )

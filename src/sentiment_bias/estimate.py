@@ -25,7 +25,10 @@ def fit(
     tol: float = 1e-6,
     seed: int | np.random.Generator | None = None,
 ) -> BiasFit:
-    """Estimate latent bias parameters from mention counts.
+    """Estimate the original model from mention counts.
+
+    A single three-category multinomial with ``q_ij = dot(z[i], a[j]) +
+    b[j]``; the model of the paper is :func:`fit_neutral`.
 
     Maximises the L2-penalised log-likelihood with L-BFGS-B and an analytical
     gradient, under symmetric box constraints on every parameter.
@@ -132,10 +135,14 @@ def fit_neutral(
     bounds: tuple[float, float] = (-5.0, 5.0),
     tol: float = 1e-6,
     seed: int | np.random.Generator | None = None,
-    outlet_tone: bool = False,
+    outlet_tone: bool = True,
     prior_scale: float | None = 1.0,
 ) -> NeutralFit:
-    """Estimate the neutral-aware model from mention counts.
+    """Estimate the model of the paper from mention counts.
+
+    With the defaults (``outlet_tone=True``, ``prior_scale=1``) this is the
+    model of the paper: ``q_ij = dot(z[i], a[j]) + b[j] + v[i]`` and
+    ``xi_ij = xi0 + u[i] + t[j]``.
 
     The model (see :mod:`sentiment_bias.model_neutral`) factorises into two
     blocks that share no parameters, so each is maximised on its own:
@@ -146,23 +153,24 @@ def fit_neutral(
        :func:`sentiment_bias.model.canonicalize` afterwards — so the
        residual ``O(D)`` ambiguity and the reported gauge are exactly those
        of :func:`fit`.
-    2. **Evaluative block**, ``eta_ij = eta0 + u[i] + t[j]``. Concave, so
+    2. **Evaluative block**, ``xi_ij = xi0 + u[i] + t[j]``. Concave, so
        a single run from the pooled evaluative share suffices; then
        centred so ``sum(u) == sum(t) == 0``.
 
     Takes the same arguments as :func:`fit`; ``n_restarts`` applies to the
     sign block only and ``bounds`` to every parameter of both blocks.
 
-    With ``outlet_tone=True`` the sign block becomes ``q_ij = dot(z[i],
-    a[j]) + b[j] + c[i]``: ``c`` absorbs how positive or negative an outlet
+    With ``outlet_tone=True`` (the default) the sign block is ``q_ij = dot(z[i],
+    a[j]) + b[j] + v[i]``: ``v`` absorbs how positive or negative an outlet
     is with every subject alike, so that ``z`` measures only how differently
     it treats them. The fit is then canonicalized with
     :func:`sentiment_bias.model_neutral.canonicalize_tone`, which adds
-    ``sum_j a[j] == 0`` and ``sum_i c[i] == 0`` to the usual gauge. With
-    ``k <= D + 1`` subjects the sign block is saturated.
+    ``sum_j a[j] == 0`` and ``sum_i v[i] == 0`` to the usual gauge. With
+    ``k <= D + 1`` subjects the sign block is saturated; pass
+    ``outlet_tone=False`` to drop ``v``.
 
     ``prior_scale`` is the standard deviation of the Gaussian prior on every
-    parameter except ``eta0`` (``None`` for a flat prior, bounded only by
+    parameter except ``xi0`` (``None`` for a flat prior, bounded only by
     ``bounds``). The default 1 is the model of the paper; other values are
     for sensitivity analyses.
 
@@ -199,15 +207,15 @@ def fit_neutral(
         if best is None or solution.fun < best.fun:
             best = solution
 
-    z, a, b, c = model_neutral.unpack_sign(best.x, m, k, n_dimensions, outlet_tone)
+    z, a, b, v = model_neutral.unpack_sign(best.x, m, k, n_dimensions, outlet_tone)
     index = (
         tensor.outlets.index(sign_reference_outlet)
         if sign_reference_outlet is not None
         else 0
     )
     if outlet_tone:
-        z, a, b, c = model_neutral.canonicalize_tone(
-            z, a, b, c,
+        z, a, b, v = model_neutral.canonicalize_tone(
+            z, a, b, v,
             sign_reference_idx=index,
             sign_reference_positive=sign_reference_positive,
         )
@@ -217,8 +225,8 @@ def fit_neutral(
             sign_reference_idx=index,
             sign_reference_positive=sign_reference_positive,
         )
-        c = None
-    x = model_neutral.pack_sign(z, a, b, c)
+        v = None
+    x = model_neutral.pack_sign(z, a, b, v)
 
     # Evaluative block
     n_eval = 1 + m + k
@@ -235,9 +243,9 @@ def fit_neutral(
         bounds=Bounds([bounds[0]] * n_eval, [bounds[1]] * n_eval),
         tol=tol,
     )
-    eta0, u, t = model_neutral.unpack_evaluative(evaluative_solution.x, m)
-    eta0, u, t = model_neutral.canonicalize_evaluative(eta0, u, t)
-    y = model_neutral.pack_evaluative(eta0, u, t)
+    xi0, u, t = model_neutral.unpack_evaluative(evaluative_solution.x, m)
+    xi0, u, t = model_neutral.canonicalize_evaluative(xi0, u, t)
+    y = model_neutral.pack_evaluative(xi0, u, t)
 
     loss_sign = float(best.fun)  # penalised with prior_scale
     loss_evaluative = float(evaluative_solution.fun)
@@ -250,7 +258,7 @@ def fit_neutral(
         z=pd.DataFrame(z, index=outlets, columns=columns),
         a=pd.DataFrame(a, index=subjects, columns=columns),
         b=pd.Series(b, index=subjects, name="b"),
-        eta0=eta0,
+        xi0=xi0,
         u=pd.Series(u, index=outlets, name="u"),
         t=pd.Series(t, index=subjects, name="t"),
         loss_sign=loss_sign,
@@ -266,5 +274,5 @@ def fit_neutral(
         data=tensor,
         x=x,
         y=y,
-        c=None if c is None else pd.Series(c, index=outlets, name="c"),
+        v=None if v is None else pd.Series(v, index=outlets, name="v"),
     )
